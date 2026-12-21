@@ -1,0 +1,2 @@
+face_detection_short_range.tflite : modèle BlazeFace de Google MediaPipe (paquet mediapipe 0.10.18),
+distribué sous licence Apache 2.0 — https://github.com/google-ai-edge/mediapipe

@@ -1,0 +1,79 @@
+# Crilly Studio
+
+Studio local de clipping vidéo : une longue vidéo (fichier ou lien YouTube / Twitch / Kick) devient des
+clips 9:16 sous-titrés. Tout le traitement vidéo tourne sur CPU ; seule l'API Google Gemini est utilisée
+dans le cloud (transcription et choix des extraits).
+
+## Installation
+
+Prérequis :
+
+| Outil | Windows | macOS | Linux |
+|---|---|---|---|
+| Python 3.10+ | `winget install Python.Python.3.12` | `brew install python` | paquet `python3-venv` |
+| FFmpeg (avec libass) | `winget install Gyan.FFmpeg` | `brew install ffmpeg-full` ou build avec libass | `apt install ffmpeg` |
+| Deno (liens YouTube) | `winget install DenoLand.Deno` | `brew install deno` | [deno.com](https://deno.com) |
+
+Puis :
+
+```bash
+git clone https://github.com/udemyjm/crilly-studio
+cd crilly-studio
+./start.sh          # Windows : double-clic sur start.bat
+```
+
+Le studio s'ouvre sur http://127.0.0.1:8000. Clique sur « Clé Gemini » et colle une clé créée sur
+[aistudio.google.com/apikey](https://aistudio.google.com/apikey) (ou copie `.env.example` en `.env`).
+
+## Utilisation
+
+1. Colle un lien ou dépose un fichier, choisis le cadrage, le nombre de clips et la langue.
+2. Dans le studio, choisis un clip (triés par score viral).
+3. Ajuste début / fin, corrige les mots, choisis le style et la position des sous-titres.
+4. « Générer l'aperçu rapide » (540×960), puis « Exporter en MP4 HD » (1080×1920).
+
+Cadrages : **Face Track** (suit le visage), **Gaming Split** (facecam en haut 35 %, gameplay en bas 65 % ;
+la zone facecam est proposée automatiquement et se redessine à la souris), **Centre**.
+
+## Architecture
+
+```
+app/
+  main.py            API REST + SSE (progression)
+  jobs.py            projets (temp/<id>/) et files de travail
+  models.py, config.py
+  services/
+    ingestor.py      upload / yt-dlp / extraction MP3 16 kHz
+    transcriber.py   gemini-3.5-transcribe, repli en JSON structuré
+    analyzer.py      gemini-3.5-flash-lite → 3 à 10 extraits de 20 à 65 s
+    reframer.py      détection et suivi de visage (BlazeFace, 4 images/s)
+    subtitler.py     sous-titres ASS (4 styles + aucun) et SRT
+    renderer.py      FFmpeg : cadrage, silences, sous-titres, -14 LUFS
+static/              interface (HTML / CSS / JS, sans build)
+models/, fonts/      modèle de visage et polices embarqués
+tests/               tests avec un faux serveur Gemini
+```
+
+## Choix techniques
+
+- **BlazeFace via OpenCV** : le paquet `mediapipe` envoie des statistiques d'usage à Google sans option
+  de désactivation. On exécute donc son modèle avec OpenCV, hors ligne.
+- **Silences** : `silenceremove` seul désynchroniserait l'image et le son. Les silences sont détectés
+  (`silencedetect`), puis image et son sont coupés ensemble, sans jamais couper un mot.
+- **Audio long** : la transcription est découpée en tranches de 20 min (limite de l'API : 30 min avec
+  horodatages par mot). Les tranches réussies sont mises en cache : « Relancer » ne les refait pas.
+- Les fichiers envoyés à Gemini sont supprimés juste après la transcription.
+
+## Limites
+
+- L'analyse demande une piste audio avec de la parole.
+- Les VOD privées ou réservées aux abonnés ne sont pas téléchargeables. Si un site casse, mets yt-dlp à
+  jour : `pip install -U "yt-dlp[default,curl-cffi]"`.
+- Le serveur n'écoute que sur ta machine et n'a pas d'authentification : ne l'expose pas sur Internet.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
