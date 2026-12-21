@@ -45,7 +45,7 @@ app/
   services/
     ingestor.py      upload / yt-dlp / extraction MP3 16 kHz
     transcriber.py   gemini-3.5-transcribe, repli en JSON structuré
-    analyzer.py      gemini-3.5-flash-lite → 3 à 10 extraits de 20 à 65 s
+    analyzer.py      deux passes (texte puis écoute) → 3 à 10 extraits de 20 à 65 s
     reframer.py      détection et suivi de visage (BlazeFace, 4 images/s)
     subtitler.py     sous-titres ASS (4 styles + aucun) et SRT
     renderer.py      FFmpeg : cadrage, silences, sous-titres, -14 LUFS
@@ -53,6 +53,17 @@ static/              interface (HTML / CSS / JS, sans build)
 models/, fonts/      modèle de visage et polices embarqués
 tests/               tests avec un faux serveur Gemini
 ```
+
+## Comment les clips sont choisis
+
+1. `gemini-3.8-flash` lit toute la transcription, où les pics de volume (calculés en local) sont signalés,
+   et propose le double de candidats.
+2. Il écoute l'audio de chaque candidat et note l'accroche (35 %), la chute (25 %), l'autonomie (20 %) et
+   l'intensité (20 %), puis ajuste les coupes.
+
+Chaque vidéo consomme 2 requêtes d'analyse. Si le modèle est indisponible ou le quota épuisé, l'app passe
+à `gemini-3.5-flash-lite` et le signale sous la liste des clips. Un abonnement Google AI Plus n'ajoute pas
+de crédits API : c'est le quota de la clé (AI Studio) qui compte.
 
 ## Choix techniques
 

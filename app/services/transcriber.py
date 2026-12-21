@@ -72,7 +72,7 @@ def _transcribe_structured(client, uploaded, language: str) -> list[Word]:
     prompt = ("Transcris cet audio mot à mot, sans traduire ni reformuler. Pour chaque mot, donne "
               "`word`, `start` et `end` en secondes depuis le début du fichier." + hint)
     response = gemini.with_retry(lambda: client.models.generate_content(
-        model=config.ANALYZE_MODEL,
+        model=config.LITE_MODEL,
         contents=[uploaded, prompt],
         config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=_Words,
                                            max_output_tokens=65000),
@@ -140,7 +140,7 @@ def transcribe(audio: Path, duration: float, language: str,
         if (getattr(exc, "code", None) or getattr(exc, "status_code", None)) in (401, 403, 429):
             raise
         log.warning("Transcription %s indisponible (%s), repli sur %s",
-                    config.TRANSCRIBE_MODEL, exc, config.ANALYZE_MODEL)
+                    config.TRANSCRIBE_MODEL, exc, config.LITE_MODEL)
         words = _run(client, audio, duration, language, False, progress)
         approximate = True
     if not words:

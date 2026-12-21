@@ -12,9 +12,17 @@ CLIPS = {"clips": [
     for n, score, a, b in [(1, 91, 1.0, 26.0), (2, 72, 19.0, 44.0)]]}
 
 
+RATINGS = {"ratings": [
+    {"candidate": n, "hook": score, "payoff": score, "autonomy": score, "energy": score, "start_time": a,
+     "end_time": b, "hook_title": f"Le secret du montage {n}", "viral_reason": "Accroche forte",
+     "summary": "Un conseil de montage.", "description": "Le secret #montage"}
+    for n, score, a, b in [(1, 91, 1.0, 26.0), (2, 72, 23.0, 44.0)]]}
+
+
 class Handler(BaseHTTPRequestHandler):
     requests: list = []
     fail_transcribe = False
+    fail_models: tuple = ()
 
     def log_message(self, *args):
         pass
@@ -54,7 +62,10 @@ class Handler(BaseHTTPRequestHandler):
                 {"type": "text", "text": SENTENCE, "annotations": notes}]}]})
         else:
             schema = json.dumps(body.get("generationConfig", {}))
-            answer = CLIPS if "viral_score" in schema else {"words": WORDS}
+            if any(model in self.path for model in self.fail_models):
+                self.reply({"error": {"code": 404, "message": "model not found"}}, status=404)
+                return
+            answer = RATINGS if "autonomy" in schema else CLIPS if "viral_score" in schema else {"words": WORDS}
             self.reply({"candidates": [{"content": {"role": "model", "parts": [{"text": json.dumps(answer)}]}}]})
 
 

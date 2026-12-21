@@ -30,8 +30,10 @@ h1 em { color:var(--accent); font-style:normal; }
 .row { display:flex; gap:10px; flex-wrap:wrap; }
 .row > label { flex:1; color:var(--muted); display:grid; gap:4px; }
 #history { margin-top:28px; display:grid; gap:8px; }
-#history button { text-align:left; display:flex; justify-content:space-between; gap:12px; }
-#history button span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.project { display:flex; gap:6px; }
+#history .open { flex:1; min-width:0; text-align:left; display:flex; justify-content:space-between; gap:12px; }
+.danger { color:var(--danger); }
+#history .open span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #steps { list-style:none; padding:0; display:grid; gap:14px; }
 #steps li { color:var(--muted); }
 #steps li.on { color:var(--text); }

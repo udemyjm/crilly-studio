@@ -16,7 +16,7 @@ from .services import analyzer, ffmpeg, ingestor, reframer, renderer, transcribe
 
 log = logging.getLogger("crilly")
 STEPS = [("download", "Téléchargement"), ("transcribe", "Transcription Gemini"),
-         ("analyze", "Analyse virale"), ("faces", "Détection visage")]
+         ("analyze", "Analyse virale (2 passes)"), ("faces", "Détection visage")]
 
 
 def _write(path: Path, data: dict) -> None:
@@ -72,7 +72,7 @@ class JobStore:
         self.dir(job_id).mkdir(parents=True)
         job = {"id": job_id, "title": title, "url": url, "source": None, "status": "queued", "error": None,
                "step": "download", "progress": {key: 0 for key, _ in STEPS}, "created": time.time(),
-               "options": options.model_dump(), "media": None, "clips": [], "edits": {}, "approximate": False}
+               "options": options.model_dump(), "media": None, "clips": [], "edits": {}, "approximate": False, "analysis_note": ""}
         with self.lock:
             self.jobs[job_id] = job
         self.save(job_id)
@@ -123,9 +123,13 @@ class JobStore:
                 lambda p: self.step(job_id, "transcribe", 0.1 + p * 0.9))
             self.step(job_id, "transcribe", 1)
 
-            self.step(job_id, "analyze", 0.1)
-            clips = analyzer.analyze(transcript, options.clip_count)
-            self.save(job_id, clips=[c.model_dump() for c in clips], approximate=transcript.approximate)
+            if not audio.exists():  # reprise d'un projet déjà transcrit
+                ingestor.extract_audio(source, audio, media.duration, lambda _: None)
+            result = analyzer.analyze(transcript, options.clip_count, audio, options.content,
+                                      lambda p: self.step(job_id, "analyze", p))
+            clips = result.clips
+            self.save(job_id, clips=[c.model_dump() for c in clips], approximate=transcript.approximate,
+                      analysis_note=result.note)
             self.step(job_id, "analyze", 1)
 
             self._faces(job_id, source, media, options, clips)

@@ -53,6 +53,7 @@ class JobOptions(BaseModel):
     mode: ReframeMode = "face_track"
     clip_count: int = Field(5, ge=3, le=10)
     language: str = "auto"
+    content: Literal["youtube", "gaming"] = "youtube"
     facecam: Rect | None = None
 
 

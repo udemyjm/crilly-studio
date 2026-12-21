@@ -20,6 +20,7 @@ def fake(monkeypatch, tmp_path):
     server = fake_gemini.start()
     fake_gemini.Handler.requests.clear()
     fake_gemini.Handler.fail_transcribe = False
+    fake_gemini.Handler.fail_models = ()
     url = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setattr(gemini, "client", lambda: genai.Client(
         api_key="test", http_options=types.HttpOptions(base_url=url)))

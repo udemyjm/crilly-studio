@@ -15,7 +15,9 @@ FONTS_DIR = ROOT / "fonts"
 FACE_MODEL = ROOT / "models" / "face_detection_short_range.tflite"
 
 TRANSCRIBE_MODEL = os.getenv("CRILLY_TRANSCRIBE_MODEL") or "gemini-3.5-transcribe"
-ANALYZE_MODEL = os.getenv("CRILLY_ANALYZE_MODEL") or "gemini-3.5-flash-lite"
+ANALYZE_MODEL = os.getenv("CRILLY_ANALYZE_MODEL") or "gemini-3.8-flash"
+# Secours de l'analyse et de la transcription : quota gratuit plus large.
+LITE_MODEL = "gemini-3.5-flash-lite"
 PORT = int(os.getenv("CRILLY_PORT") or 8000)
 
 # gemini-3.5-transcribe accepte 30 min au plus avec les horodatages par mot.

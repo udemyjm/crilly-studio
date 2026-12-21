@@ -34,6 +34,10 @@ def test_full_flow(fake, video):
         assert sent["model"] == "gemini-3.5-transcribe" and sent["store"] is False
         assert sent["generation_config"]["transcription_config"]["mode"]["timestamp_granularities"] == ["word"]
         assert any(method == "DELETE" for method, *_ in fake.requests)
+        rating = next(b for _, p, b in fake.requests if "gemini-3.8-flash" in p and "autonomy" in str(b))
+        parts = [part for content in rating["contents"] for part in content["parts"]]
+        assert sum("inlineData" in part for part in parts) == 2
+        assert "8-flash" in job["analysis_note"] and "léger" not in job["analysis_note"]
 
         assert api.patch(f"/api/jobs/{job_id}/words", json={"edits": {"0": "Voilà"}}).status_code == 200
         assert "Voilà" in api.get(f"/api/jobs/{job_id}/clips/clip01/srt?start=0&end=10").text
@@ -61,6 +65,16 @@ def test_fallback_when_transcribe_model_fails(fake, video):
         _, job = create(api, video, "gaming_split")
         assert job["status"] == "done", job["error"]
         assert job["approximate"] and job["options"]["facecam"]
+
+
+def test_analysis_falls_back_to_lite_model_and_project_can_be_deleted(fake, video):
+    fake.fail_models = ("gemini-3.8-flash",)
+    with TestClient(app) as api:
+        job_id, job = create(api, video, "center_crop")
+        assert job["status"] == "done", job["error"]
+        assert "léger" in job["analysis_note"]
+        assert api.delete(f"/api/jobs/{job_id}").status_code == 200
+        assert api.get(f"/api/jobs/{job_id}").status_code == 404
 
 
 @pytest.mark.parametrize("path", ["/api/jobs/nope", "/api/jobs/nope/events"])

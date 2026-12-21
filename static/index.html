@@ -28,6 +28,9 @@
       <label><input type="radio" name="mode" value="center_crop"><span><b>Centre</b>Recadrage fixe</span></label>
     </div>
     <div class="row">
+      <label>Type de contenu
+        <select id="content"><option value="youtube">Concept YouTube</option><option value="gaming">Gaming live / VOD</option></select>
+      </label>
       <label>Nombre de clips<input type="number" id="count" min="3" max="10" value="5"></label>
       <label>Langue
         <select id="lang">
@@ -122,6 +125,9 @@
       <button class="ghost" id="copyDesc">Copier la description</button>
       <a class="ghost" id="srt">.srt</a>
     </div>
+
+    <h3>Projet</h3>
+    <button class="ghost danger" id="removeProject">Supprimer le projet et ses vidéos</button>
   </aside>
 </main>
 

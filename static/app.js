@@ -35,10 +35,16 @@ async function home() {
   const jobs = await api("/jobs");
   const labels = { done: "prêt", error: "en échec", running: "en cours", queued: "en attente" };
   $("history").replaceChildren(...jobs.map((j) => {
-    const b = document.createElement("button");
-    b.append(el("span", j.title), el("span", j.status === "done" ? `${j.clips} clips` : labels[j.status], "muted"));
-    b.onclick = () => openJob(j.id);
-    return b;
+    const row = el("div", "", "project");
+    const open = el("button", "", "open");
+    open.append(el("span", j.title), el("span", j.status === "done" ? `${j.clips} clips` : labels[j.status], "muted"));
+    open.onclick = () => openJob(j.id);
+    const remove = el("button", "✕", "danger");
+    remove.title = "Supprimer";
+    remove.setAttribute("aria-label", `Supprimer ${j.title}`);
+    remove.onclick = () => deleteProject(j.id);
+    row.append(open, remove);
+    return row;
   }));
 }
 
@@ -69,7 +75,7 @@ $("importForm").onsubmit = async (e) => {
   if (file) form.append("file", file); else form.append("url", url);
   form.append("options", JSON.stringify({
     mode: document.querySelector("[name=mode]:checked").value,
-    clip_count: Number($("count").value), language: $("lang").value,
+    clip_count: Number($("count").value), language: $("lang").value, content: $("content").value,
   }));
   $("submit").disabled = true;
   $("submit").textContent = file ? "Envoi du fichier…" : "Démarrage…";
@@ -117,10 +123,14 @@ function renderProgress() {
 }
 
 $("retry").onclick = async () => { await api(`/jobs/${job.id}/retry`, { method: "POST" }); openJob(job.id); };
-$("remove").onclick = async () => {
-  if (!confirm("Supprimer ce projet et ses fichiers ?")) return;
-  await api(`/jobs/${job.id}`, { method: "DELETE" }); home();
-};
+async function deleteProject(id) {
+  if (!confirm("Supprimer ce projet, sa vidéo source et ses clips exportés ?")) return;
+  $("video").removeAttribute("src"); $("video").load(); // libère le fichier (Windows)
+  try { await api(`/jobs/${id}`, { method: "DELETE" }); await home(); }
+  catch (e) { alert(e.message); }
+}
+$("remove").onclick = () => deleteProject(job.id);
+$("removeProject").onclick = () => deleteProject(job.id);
 
 /* ---------- Éditeur ---------- */
 
@@ -137,6 +147,7 @@ function openEditor() {
     b.onclick = () => selectClip(c);
     return b;
   }));
+  if (job.analysis_note) $("clips").append(el("p", job.analysis_note, "muted"));
   if (job.approximate) $("clips").prepend(el("p", "Horodatages approximatifs (modèle de repli) : vérifie la synchro.", "stale"));
   selectClip([...job.clips].sort((a, b) => b.viral_score - a.viral_score)[0]);
 }

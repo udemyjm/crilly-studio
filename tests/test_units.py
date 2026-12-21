@@ -15,6 +15,16 @@ def test_clip_durations_are_clamped_and_overlaps_removed():
     assert all(20 <= c.end_time - c.start_time <= 65 for c in result)
 
 
+def test_loud_moments_finds_the_shout(tmp_path):
+    import subprocess
+
+    path = tmp_path / "a.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=300:d=60", "-af",
+                    "volume='if(between(t,30,33),1,0.05)':eval=frame", str(path)], check=True)
+    assert set(analyzer.loud_moments(path)) <= {29, 30, 31, 32, 33}
+    assert 31 in analyzer.loud_moments(path)
+
+
 def test_chunks_cut_on_silence():
     assert transcriber.chunk_bounds(2500, 1200, [(1180, 1182)]) == [(0, 1181), (1181, 2381), (2381, 2500)]
 
