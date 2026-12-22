@@ -23,7 +23,7 @@ def sample_frames(video: Path, start: float, duration: float, width: int, height
     h = round(height * w / width / 2) * 2
     process = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video),
-         "-vf", f"fps={fps},scale={w}:{h}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+         "-vf", f"fps={fps},scale={w}:{h}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE)
     assert process.stdout
     try:
@@ -40,71 +40,27 @@ def _iou(a: Box, b: Box) -> float:
     return x * y / (a[2] * a[3] + b[2] * b[3] - x * y or 1)
 
 
-def _anchors() -> np.ndarray:
-    """Centres des 896 ancres de BlazeFace courte portée (grilles 16×16×2 puis 8×8×6)."""
-    centres = []
-    for grid, per_cell in ((16, 2), (8, 6)):
-        for y in range(grid):
-            for x in range(grid):
-                centres += [((x + 0.5) / grid, (y + 0.5) / grid)] * per_cell
-    return np.array(centres, np.float32)
-
-
 class FaceDetector:
-    """Modèle MediaPipe BlazeFace exécuté par OpenCV.
+    """YuNet (OpenCV Zoo) : une seule passe suffit, même pour les petits visages."""
 
-    Le paquet `mediapipe` envoie des statistiques d'usage à Google sans option pour
-    les couper : on n'utilise que son modèle. Comme il rate les petits visages,
-    on l'applique aussi à des tuiles carrées qui se chevauchent.
-    """
+    THRESHOLD = 0.6
 
-    SIZE, THRESHOLD = 128, 0.6
-
-    def __init__(self, fine: bool = False) -> None:
-        self._net = cv2.dnn.readNetFromTFLite(np.frombuffer(config.FACE_MODEL.read_bytes(), np.uint8))
-        self._anchors = _anchors()
-        self._fine = fine
-
-    def _run(self, image: np.ndarray) -> list[Box]:
-        # Mise au carré par bandes noires pour ne pas déformer les visages.
-        height, width = image.shape[:2]
-        side = max(height, width)
-        top, left = (side - height) // 2, (side - width) // 2
-        square = cv2.copyMakeBorder(image, top, side - height - top, left, side - width - left,
-                                    cv2.BORDER_CONSTANT)
-        self._net.setInput(cv2.dnn.blobFromImage(square, 1 / 127.5, (self.SIZE, self.SIZE), (127.5,) * 3))
-        regressors, scores = self._net.forward(["regressors", "classificators"])
-        scores = 1 / (1 + np.exp(-np.clip(scores.reshape(-1), -60, 60)))
-        keep = scores > self.THRESHOLD
-        boxes = []
-        for (dx, dy, w, h), (ax, ay), score in zip(regressors.reshape(-1, 16)[keep, :4] / self.SIZE,
-                                                   self._anchors[keep], scores[keep]):
-            boxes.append((float((ax + dx - w / 2) * side - left), float((ay + dy - h / 2) * side - top),
-                          float(w * side), float(h * side), float(score)))
-        return boxes
+    def __init__(self) -> None:
+        # Chargé depuis la mémoire : OpenCV gère mal les chemins accentués sous Windows.
+        self._net = cv2.FaceDetectorYN.create(
+            "onnx", np.frombuffer(config.FACE_MODEL.read_bytes(), np.uint8), np.empty(0, np.uint8),
+            (320, 320), self.THRESHOLD)
 
     def detect(self, frame: np.ndarray) -> list[Box]:
+        """`frame` en BGR. Boîtes normalisées, de la plus sûre à la moins sûre."""
         height, width = frame.shape[:2]
-        tiles = [(0, 0, width, height)]
-        side = min(width, height)
-        if width > side * 1.3:
-            tiles += [(round(i * (width - side) / 2), 0, side, side) for i in range(3)]
-            sizes = [(side * 3 // 5, 4, 2)]  # visages éloignés ou facecam dans un coin
-            if self._fine:
-                sizes.append((side * 2 // 5, 6, 3))
-            for small, columns, rows in sizes:
-                tiles += [(int(x), int(y), small, small)
-                          for x in np.linspace(0, width - small, columns)
-                          for y in np.linspace(0, height - small, rows)]
-        found: list[Box] = []
-        for x0, y0, w, h in tiles:
-            for x, y, bw, bh, score in self._run(frame[y0:y0 + h, x0:x0 + w]):
-                found.append(((x + x0) / width, (y + y0) / height, bw / width, bh / height, score))
-        kept: list[Box] = []
-        for box in sorted(found, key=lambda b: b[4], reverse=True):
-            if all(_iou(box, other) < 0.3 for other in kept):
-                kept.append(box)
-        return kept
+        self._net.setInputSize((width, height))
+        faces = self._net.detect(frame)[1]
+        if faces is None:
+            return []
+        boxes = [(float(f[0] / width), float(f[1] / height), float(f[2] / width), float(f[3] / height),
+                  float(f[-1])) for f in faces]
+        return sorted(boxes, key=lambda b: b[4], reverse=True)
 
 
 def choose_targets(detections: list[list[Box]]) -> list[float | None]:
@@ -191,7 +147,7 @@ def suggest_facecam(video: Path, duration: float, width: int, height: int) -> Re
     """Propose la zone facecam à partir du visage le plus stable (hors du centre)."""
     boxes: list[Box] = []
     step = duration / 9
-    detector = FaceDetector(fine=True)
+    detector = FaceDetector()
     for i in range(1, 9):
         for frame in sample_frames(video, i * step, 0.5, width, height, fps=2):
             boxes += detector.detect(frame)[:2]

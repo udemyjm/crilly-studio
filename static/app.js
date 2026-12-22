@@ -7,7 +7,11 @@ async function api(path, options = {}) {
   }
   const res = await fetch("/api" + path, options);
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : `Erreur ${res.status}`);
+  if (!res.ok) {
+    const detail = typeof data?.detail === "string" ? data.detail
+      : data?.detail?.map?.((d) => `${d.loc?.join(".")} : ${d.msg}`).join("\n");
+    throw new Error(detail || `Erreur ${res.status} ${res.statusText} sur ${path}`);
+  }
   return data;
 }
 
@@ -22,6 +26,27 @@ async function askKey() {
   if (!key) return;
   try { await api("/key", { method: "POST", json: { key } }); banner(""); }
   catch (e) { alert(e.message); }
+}
+
+/* Titre, conseil et détail technique repliable avec bouton de copie. */
+function showError(box, error) {
+  box.hidden = !error;
+  if (!error) { box.replaceChildren(); delete box.dataset.shown; return; }
+  const info = typeof error === "string" ? { title: error, hint: "", detail: "" } : error;
+  const signature = JSON.stringify(info);
+  if (box.dataset.shown === signature) return; // ne pas refermer le détail ouvert
+  box.dataset.shown = signature;
+  const nodes = [el("strong", info.step ? `${info.step} : ${info.title}` : info.title)];
+  if (info.hint) nodes.push(el("p", info.hint, "hint"));
+  if (info.detail) {
+    const details = document.createElement("details");
+    const button = el("button", "Copier le détail", "ghost");
+    button.type = "button";
+    button.onclick = () => copy(button, `${info.title}\n\n${info.detail}`);
+    details.append(el("summary", "Détail technique"), button, el("pre", info.detail));
+    nodes.push(details);
+  }
+  box.replaceChildren(...nodes);
 }
 
 /* ---------- Accueil ---------- */
@@ -118,8 +143,8 @@ function renderProgress() {
     return li;
   }));
   const failed = job.status === "error";
-  $("progressError").hidden = $("errorActions").hidden = !failed;
-  $("progressError").textContent = job.error || "";
+  $("errorActions").hidden = !failed;
+  showError($("progressError"), failed ? job.error : null);
 }
 
 $("retry").onclick = async () => { await api(`/jobs/${job.id}/retry`, { method: "POST" }); openJob(job.id); };
@@ -281,8 +306,7 @@ function refreshStage() {
   $("stale").hidden = !s.stale;
   $("rendering").hidden = !s.running;
   $("renderStage").textContent = s.running || "";
-  $("renderError").hidden = !s.error;
-  $("renderError").textContent = s.error || "";
+  showError($("renderError"), s.error);
   $("previewBtn").disabled = $("exportBtn").disabled = !!s.running;
   $("download").hidden = !s.hd || s.stale;
   if (s.hd) $("download").href = `/api/jobs/${job.id}/files/${s.hd.file}?download=true`;
@@ -314,7 +338,7 @@ async function render(quality) {
       } else if (r.status === "error") { s.error = r.error; s.running = null; events.close(); }
       update();
     };
-    events.onerror = () => { events.close(); s.running = null; s.error = "Connexion perdue avec le serveur."; update(); };
+    events.onerror = () => { events.close(); s.running = null; s.error = { title: "Connexion perdue avec le serveur", hint: "Vérifie que la fenêtre qui lance Crilly Studio est toujours ouverte, puis regarde le fichier crilly.log.", detail: "" }; update(); };
   } catch (err) { s.running = null; s.error = err.message; update(); }
 }
 

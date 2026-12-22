@@ -77,6 +77,22 @@ def test_analysis_falls_back_to_lite_model_and_project_can_be_deleted(fake, vide
         assert api.get(f"/api/jobs/{job_id}").status_code == 404
 
 
+def test_errors_are_detailed_and_never_leak_the_key(fake, video, monkeypatch):
+    from app.services import analyzer
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSyFAKEFAKEFAKEFAKEFAKE1234")
+
+    def boom(*_, **__):
+        raise OSError(28, "No space left on device AIzaSyFAKEFAKEFAKEFAKEFAKE1234")
+
+    monkeypatch.setattr(analyzer, "analyze", boom)
+    with TestClient(app) as api:
+        _, job = create(api, video, "center_crop")
+    error = job["error"]
+    assert error["title"] == "Disque plein" and error["step"].startswith("Analyse")
+    assert "Traceback" in error["detail"] and "FAKEFAKE" not in str(error)
+
+
 @pytest.mark.parametrize("path", ["/api/jobs/nope", "/api/jobs/nope/events"])
 def test_unknown_job(path):
     with TestClient(app) as api:

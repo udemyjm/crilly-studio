@@ -130,7 +130,7 @@ def transcribe(audio: Path, duration: float, language: str,
     if cache.exists():
         return Transcript.model_validate_json(cache.read_text("utf-8"))
     client = client or gemini.client()
-    approximate = False
+    approximate, warning = False, ""
     try:
         words = _run(client, audio, duration, language, True, progress)
         if not words:
@@ -141,10 +141,11 @@ def transcribe(audio: Path, duration: float, language: str,
             raise
         log.warning("Transcription %s indisponible (%s), repli sur %s",
                     config.TRANSCRIBE_MODEL, exc, config.LITE_MODEL)
+        warning = f"{config.TRANSCRIBE_MODEL} a échoué : {type(exc).__name__} : {str(exc)[:300]}"
         words = _run(client, audio, duration, language, False, progress)
         approximate = True
     if not words:
         raise RuntimeError("Aucune parole détectée dans cette vidéo.")
-    transcript = Transcript(words=words, approximate=approximate)
+    transcript = Transcript(words=words, approximate=approximate, warning=warning)
     cache.write_text(transcript.model_dump_json(), "utf-8")
     return transcript

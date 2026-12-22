@@ -6,7 +6,7 @@ if not exist .venv (
 call .venv\Scripts\activate.bat
 python -m pip install -q --upgrade pip
 pip install -q -r requirements.txt || goto :error
-python run.py
+python run.py || pause
 goto :eof
 :error
 echo Installation impossible : verifiez que Python 3.10+ est installe.

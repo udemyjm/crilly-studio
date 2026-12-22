@@ -1,2 +1,2 @@
-face_detection_short_range.tflite : modèle BlazeFace de Google MediaPipe (paquet mediapipe 0.10.18),
-distribué sous licence Apache 2.0 — https://github.com/google-ai-edge/mediapipe
+face_detection_yunet_2026may.onnx : détecteur de visages YuNet (OpenCV Zoo), licence MIT
+https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet

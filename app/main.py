@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import subprocess
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config
+from . import config, errors
 from .jobs import STEPS, store
 from .models import JobOptions, RenderRequest
 from .services import ffmpeg, ingestor, subtitler
@@ -21,6 +22,7 @@ from .services import ffmpeg, ingestor, subtitler
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    errors.setup_logging()
     store.load()
     yield
 
@@ -37,6 +39,14 @@ async def same_origin(request: Request, call_next):
     if request.method not in ("GET", "HEAD") and origin and origin.split("//")[-1] != request.headers.get("host"):
         return JSONResponse({"detail": "Origine refusée."}, status_code=403)
     return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def unexpected(request: Request, exc: Exception):
+    logging.getLogger("crilly").error("%s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(status_code=500, content={"detail": errors.redact(
+        f"Erreur serveur sur {request.method} {request.url.path} : {type(exc).__name__} : {exc}\n"
+        f"Détail complet dans {errors.LOG_FILE}")})
 
 
 def _job(job_id: str) -> dict:

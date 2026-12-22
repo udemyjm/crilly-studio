@@ -18,6 +18,7 @@ class Word(BaseModel):
 class Transcript(BaseModel):
     words: list[Word]
     approximate: bool = False
+    warning: str = ""
 
 
 class Rect(BaseModel):

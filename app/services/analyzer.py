@@ -246,6 +246,7 @@ def analyze(transcript: Transcript, count: int, audio: Path, content: str = "you
     except Exception as exc:
         log.warning("Seconde passe impossible : %s", exc)
         clips = candidates[:count]
-        note = "Notation à l'écoute impossible : scores issus du texte seul."
+        note = ("Notation à l'écoute impossible : scores issus du texte seul. Cause : "
+                f"{type(exc).__name__} : {str(exc)[:300]}")
     progress(1)
     return Analysis(clips, note)

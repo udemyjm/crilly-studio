@@ -10,7 +10,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config
+from . import config, errors
 from .models import Clip, JobOptions, Rect, RenderRequest, Transcript, Word
 from .services import analyzer, ffmpeg, ingestor, reframer, renderer, transcriber
 
@@ -125,20 +125,26 @@ class JobStore:
 
             if not audio.exists():  # reprise d'un projet déjà transcrit
                 ingestor.extract_audio(source, audio, media.duration, lambda _: None)
+            self.step(job_id, "analyze", 0)
             result = analyzer.analyze(transcript, options.clip_count, audio, options.content,
                                       lambda p: self.step(job_id, "analyze", p))
             clips = result.clips
             self.save(job_id, clips=[c.model_dump() for c in clips], approximate=transcript.approximate,
-                      analysis_note=result.note)
+                      analysis_note=errors.redact("\n".join(filter(None, [result.note, transcript.warning]))))
             self.step(job_id, "analyze", 1)
 
+            self.step(job_id, "faces", 0)
             self._faces(job_id, source, media, options, clips)
             self.step(job_id, "faces", 1)
             self.save(job_id, status="done")
         except Exception as exc:
             log.exception("Projet %s en échec", job_id)
             if job_id in self.jobs:
-                self.save(job_id, status="error", error=str(exc)[-1500:])
+                job = self.get(job_id)
+                label = dict(STEPS).get(job["step"], job["step"])
+                extra = f"Projet : {job_id}\nSource : {job['url'] or job['source']}\nVidéo : {job['media']}\n" \
+                        f"Options : {job['options']}\n{getattr(exc, 'details', '')}"
+                self.save(job_id, status="error", error=errors.describe(exc, label, extra))
 
     def _faces(self, job_id: str, source: Path, media, options: JobOptions, clips: list[Clip]) -> None:
         """Propose la facecam (gaming). Le suivi par extrait se fait au premier rendu."""
@@ -188,7 +194,8 @@ class JobStore:
             task.update(status="done", progress=1, stage="Terminé", file=name)
         except Exception as exc:
             log.exception("Rendu %s en échec", task["id"])
-            task.update(status="error", error=str(exc)[-1500:])
+            task.update(status="error", error=errors.describe(
+                exc, f"Rendu : {task['stage']}", f"Projet : {task['job_id']}\nRéglages : {request.model_dump()}"))
 
 
 store = JobStore()

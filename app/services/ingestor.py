@@ -24,7 +24,19 @@ def download(url: str, job_dir: Path, progress: Callable[[float], None]) -> tupl
         if d.get("status") == "downloading" and total:
             progress(min(1.0, d.get("downloaded_bytes", 0) / total))
 
+    messages: list[str] = []
+
+    class Capture:
+        def debug(self, _):
+            pass
+
+        def warning(self, message):
+            messages.append(message)
+
+        error = warning
+
     options = {
+        "logger": Capture(),
         "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
         "format_sort": ["res:1080", "vcodec:h264", "acodec:aac"],
         "outtmpl": str(job_dir / "source.%(ext)s"),
@@ -34,8 +46,12 @@ def download(url: str, job_dir: Path, progress: Callable[[float], None]) -> tupl
         "quiet": True,
         "no_warnings": True,
     }
-    with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(url, download=True)
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=True)
+    except Exception as exc:
+        exc.details = "Messages de yt-dlp :\n" + "\n".join(messages[-15:])
+        raise
     files = [p for p in job_dir.glob("source.*") if p.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov")]
     if not files:
         raise RuntimeError("Le téléchargement n'a produit aucun fichier vidéo (live en cours ?).")

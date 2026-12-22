@@ -1,3 +1,5 @@
+import numpy as np
+
 from app.models import ViralClip, Word
 from app.services import analyzer, reframer, renderer, subtitler, transcriber
 
@@ -42,6 +44,10 @@ def test_smoothing_ignores_jitter_and_cuts_on_scene_change():
     assert {x for x, _ in still} == {0.5}
     jumped = reframer.smooth([0.2, 0.2, 0.8, 0.8], 0.3)
     assert jumped[2] == (0.8, True)
+
+
+def test_face_detector_loads_and_ignores_blank_image():
+    assert reframer.FaceDetector().detect(np.zeros((540, 960, 3), np.uint8)) == []
 
 
 def test_subtitles_highlight_and_srt():

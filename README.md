@@ -46,7 +46,7 @@ app/
     ingestor.py      upload / yt-dlp / extraction MP3 16 kHz
     transcriber.py   gemini-3.5-transcribe, repli en JSON structuré
     analyzer.py      deux passes (texte puis écoute) → 3 à 10 extraits de 20 à 65 s
-    reframer.py      détection et suivi de visage (BlazeFace, 4 images/s)
+    reframer.py      détection et suivi de visage (YuNet, 4 images/s)
     subtitler.py     sous-titres ASS (4 styles + aucun) et SRT
     renderer.py      FFmpeg : cadrage, silences, sous-titres, -14 LUFS
 static/              interface (HTML / CSS / JS, sans build)
@@ -67,13 +67,18 @@ de crédits API : c'est le quota de la clé (AI Studio) qui compte.
 
 ## Choix techniques
 
-- **BlazeFace via OpenCV** : le paquet `mediapipe` envoie des statistiques d'usage à Google sans option
-  de désactivation. On exécute donc son modèle avec OpenCV, hors ligne.
+- **YuNet** : détecteur de visages d'OpenCV Zoo, exécuté hors ligne. `mediapipe` a été écarté car il envoie
+  des statistiques d'usage à Google.
 - **Silences** : `silenceremove` seul désynchroniserait l'image et le son. Les silences sont détectés
   (`silencedetect`), puis image et son sont coupés ensemble, sans jamais couper un mot.
 - **Audio long** : la transcription est découpée en tranches de 20 min (limite de l'API : 30 min avec
   horodatages par mot). Les tranches réussies sont mises en cache : « Relancer » ne les refait pas.
 - Les fichiers envoyés à Gemini sont supprimés juste après la transcription.
+
+## En cas d'erreur
+
+L'interface affiche l'étape, la cause probable, quoi faire, et un « Détail technique » à copier (la clé API
+est masquée). Tout est aussi enregistré dans `crilly.log`, à la racine du projet.
 
 ## Limites
 

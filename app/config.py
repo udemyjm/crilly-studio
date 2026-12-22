@@ -12,7 +12,7 @@ load_dotenv(ENV_FILE)
 TEMP_DIR = Path(os.getenv("CRILLY_TEMP_DIR") or ROOT / "temp")
 STATIC_DIR = ROOT / "static"
 FONTS_DIR = ROOT / "fonts"
-FACE_MODEL = ROOT / "models" / "face_detection_short_range.tflite"
+FACE_MODEL = ROOT / "models" / "face_detection_yunet_2026may.onnx"
 
 TRANSCRIBE_MODEL = os.getenv("CRILLY_TRANSCRIBE_MODEL") or "gemini-3.5-transcribe"
 ANALYZE_MODEL = os.getenv("CRILLY_ANALYZE_MODEL") or "gemini-3.8-flash"
