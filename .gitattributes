@@ -1,4 +1,3 @@
 *.sh text eol=lf
-*.bat text eol=crlf
 *.ttf binary
-*.tflite binary
+*.onnx binary
