@@ -1,0 +1,180 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { run } from "@/engine/client";
+import type { ContentKind, FrameMode, ProjectOptions } from "@/lib/core/types";
+import { check, deleteProject, STORAGE_LIMIT, storageUsed, type Project } from "@/lib/data";
+import { removeSources, saveSource } from "@/lib/opfs";
+import { browserClient } from "@/lib/supabase/client";
+import { youtubeId } from "@/lib/youtube";
+import { button, card, ErrorBox, field, megabytes, primary, toFailure, type Failure } from "./ui";
+
+export const MODES: [FrameMode, string][] = [
+  ["face", "Suivi du visage"],
+  ["split", "Deux personnes"],
+  ["gaming", "Gaming (facecam 35 / jeu 65)"],
+  ["center", "Centre"],
+  ["blur", "Fond flou"],
+];
+
+export default function Home({ projects }: { projects: Project[] }) {
+  const router = useRouter();
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState("");
+  const [count, setCount] = useState(5);
+  const [language, setLanguage] = useState("auto");
+  const [content, setContent] = useState<ContentKind>("youtube");
+  const [mode, setMode] = useState<FrameMode>("face");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [used, setUsed] = useState<number | null>(null);
+
+  useEffect(() => {
+    storageUsed().then(setUsed, () => setUsed(null));
+  }, []);
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setFailure(null);
+    const videoId = youtubeId(url);
+    if (!file && !videoId) {
+      setFailure({ step: "Import", cause: "Aucune vidéo.", action: "Dépose un fichier ou colle un lien YouTube valide." });
+      return;
+    }
+    setBusy(true);
+    try {
+      const info = file ? await run("probe", { file }) : null;
+      const options: ProjectOptions = { count, language, content, mode };
+      const row = check(
+        "Création du projet",
+        await browserClient()
+          .from("projects")
+          .insert({
+            title: file ? file.name.replace(/\.[^.]+$/, "") : `YouTube ${videoId}`,
+            source_type: file ? "file" : "youtube",
+            source_url: file ? null : `https://www.youtube.com/watch?v=${videoId}`,
+            file_name: file?.name ?? null,
+            duration_s: info?.duration ?? null,
+            options,
+          })
+          .select("id")
+          .single(),
+      )!;
+      if (file) await saveSource(`${row.id}-source`, file);
+      router.push(`/projects/${row.id}`);
+    } catch (error) {
+      setFailure(toFailure("Import", error));
+      setBusy(false);
+    }
+  }
+
+  async function remove(project: Project) {
+    if (!confirm(`Supprimer « ${project.title} » et ses clips enregistrés ?`)) return;
+    try {
+      await deleteProject(project.id);
+      await removeSources(project.id);
+      setUsed(await storageUsed());
+      router.refresh();
+    } catch (error) {
+      setFailure(toFailure("Suppression", error));
+    }
+  }
+
+  const ratio = used === null ? 0 : used / STORAGE_LIMIT;
+
+  return (
+    <>
+      <form onSubmit={create} className={`${card} mt-8 flex flex-col gap-4`}>
+        <label
+          className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed border-zinc-700 p-8 text-center hover:border-yellow-400"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            setFile(e.dataTransfer.files[0] ?? null);
+          }}
+        >
+          <span className="font-semibold">{file ? file.name : "Dépose une vidéo ou clique pour la choisir"}</span>
+          <span className="text-sm text-zinc-400">
+            {file ? megabytes(file.size) : "Meilleure qualité. La vidéo reste sur ton PC."}
+          </span>
+          <input type="file" accept="video/*,.mkv" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Ou un lien YouTube (vidéo publique)
+          <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" disabled={Boolean(file)} />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <label className="flex flex-col gap-1 text-sm">
+            Clips
+            <input className={field} type="number" min={1} max={10} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Langue
+            <select className={field} value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <option value="auto">Automatique</option>
+              <option value="fr">Français</option>
+              <option value="en">Anglais</option>
+              <option value="es">Espagnol</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Contenu
+            <select className={field} value={content} onChange={(e) => setContent(e.target.value as ContentKind)}>
+              <option value="youtube">Vidéo / podcast</option>
+              <option value="gaming">Gaming</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Cadrage
+            <select className={field} value={mode} onChange={(e) => setMode(e.target.value as FrameMode)}>
+              {MODES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <ErrorBox failure={failure} />
+        <button className={primary} disabled={busy}>
+          {busy ? "Préparation…" : "Créer le projet"}
+        </button>
+        <p className="text-xs text-zinc-500">Utilise uniquement des contenus qui sont à toi ou que tu es autorisé à réutiliser.</p>
+      </form>
+
+      <section className="mt-8">
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-semibold">Projets</h2>
+          {used !== null && (
+            <span className={`text-sm ${ratio >= 0.8 ? "text-red-400" : "text-zinc-400"}`}>
+              Stockage : {megabytes(used)} sur 1 Go{ratio >= 0.8 ? " : presque plein, supprime des clips" : ""}
+            </span>
+          )}
+        </div>
+        {used !== null && (
+          <div className="mt-2 h-1.5 overflow-hidden rounded bg-zinc-800">
+            <div className={ratio >= 0.8 ? "h-full bg-red-500" : "h-full bg-zinc-400"} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
+          </div>
+        )}
+        {projects.length === 0 ? (
+          <p className="mt-4 text-zinc-400">Aucun projet pour le moment.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-zinc-800">
+            {projects.map((project) => (
+              <li key={project.id} className="flex items-center justify-between gap-3 py-3">
+                <Link href={`/projects/${project.id}`} className="min-w-0 truncate hover:text-yellow-400">
+                  {project.title}
+                </Link>
+                <button className={button} onClick={() => remove(project)}>
+                  Supprimer
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

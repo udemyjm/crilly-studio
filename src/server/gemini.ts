@@ -25,7 +25,7 @@ export function gemini() {
     throw new AppError("Gemini", "Clé API Gemini absente.", "Ajoute GEMINI_API_KEY dans Vercel puis redéploie.", 503);
   }
   const baseUrl = process.env.GEMINI_BASE_URL; // tests de bout en bout uniquement
-  return new GoogleGenAI({ apiKey, httpOptions: { timeout: 280_000, ...(baseUrl ? { baseUrl } : {}) } });
+  return new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta", timeout: 280_000, ...(baseUrl ? { baseUrl } : {}) } });
 }
 
 export const statusOf = (error: unknown): number | undefined => {

@@ -44,8 +44,7 @@ export function prepareCaptions(words: Word[], style: CaptionStyle): CaptionGrou
 
 const clean = (word: string, upper: boolean) => (upper ? word.toUpperCase().replace(/[.,;:]+$/, "") : word);
 
-function wrap(context: Context, tokens: string[], max: number): number[][] {
-  const space = context.measureText(" ").width;
+function wrap(context: Context, tokens: string[], max: number, space = context.measureText(" ").width): number[][] {
   const lines: number[][] = [[]];
   let width = 0;
   tokens.forEach((token, i) => {
@@ -73,14 +72,15 @@ function drawCaption(context: Context, group: CaptionGroup, style: Exclude<Capti
   const tokens = group.words.map((w) => clean(w.word, spec.upper));
   context.font = `${size}px ${spec.font}`;
   const widest = Math.max(...tokens.map((token) => context.measureText(token).width));
-  if (widest > 880) context.font = `${(size = Math.floor((size * 880) / widest))}px ${spec.font}`;
+  if (widest > 840) context.font = `${(size = Math.floor((size * 840) / widest))}px ${spec.font}`;
 
   let active = 0;
   group.words.forEach((w, i) => {
     if (t >= w.start) active = i;
   });
-  const lines = wrap(context, tokens, 900);
-  const space = context.measureText(" ").width * (style === "minimal" ? 1 : 1.25);
+  // Le mot actif d'Hormozi grossit et son contour est épais : il faut plus d'air entre les mots.
+  const space = context.measureText(" ").width * (style === "minimal" ? 1 : 1.25) + (style === "hormozi" ? size * 0.2 : 0);
+  const lines = wrap(context, tokens, 900, space);
   const lineHeight = size * 1.18;
   const widths = lines.map((line) => line.reduce((sum, i) => sum + context.measureText(tokens[i]!).width, space * (line.length - 1)));
   const top = y - (lineHeight * lines.length) / 2;
