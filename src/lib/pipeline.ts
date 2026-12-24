@@ -2,7 +2,7 @@
 import { run } from "@/engine/client";
 import type { RateReply, ScoutReply, TranscribeReply } from "./api";
 import { post, StepError } from "./api";
-import { formatTranscript, fitToWords, overlap, selectClips, weightedScore } from "./core/selection";
+import { AUTO_MAX, formatTranscript, fitToWords, keepBest, overlap, selectClips, weightedScore } from "./core/selection";
 import { mapLimit } from "./core/parallel";
 import { loudSeconds, speechRate } from "./core/signals";
 import { clipLength, type Candidate, type ProjectOptions, type Word } from "./core/types";
@@ -178,7 +178,10 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
 
   progress("Repérage des moments", 0.55);
   const length = clipLength(options);
-  const wanted = Math.min(24, options.count * 3);
+  // Sans nombre imposé, on examine d'autant plus d'extraits que la vidéo est longue.
+  const room = Math.ceil((words[words.length - 1]!.end - words[0]!.start) / (length.min + length.max));
+  const wanted = Math.min(24, options.count ? options.count * 3 : Math.max(4, room));
+  const limit = options.count || AUTO_MAX;
   const scout = await cachedStep(project.id, "scout", () =>
     post<ScoutReply>(
       "/api/scout",
@@ -199,15 +202,16 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
   let clips: Candidate[];
   try {
     const rated = await rate(project.id, file, candidates, words, options, span(progress, 0.65, 0.98), signal);
-    clips = selectClips(rated, words, options.count, length);
+    clips = selectClips(rated, words, limit, length);
     // Le modèle peut oublier des candidats : on complète avec ceux de la première passe.
     for (const c of candidates) {
-      if (clips.length >= options.count) break;
+      if (clips.length >= (options.count || 3)) break;
       if (clips.every((k) => overlap(c, k) < 0.35)) clips.push({ ...c, score: Math.min(c.score, 40) });
     }
+    clips = keepBest(clips.sort((a, b) => b.score - a.score), options.count, 60);
   } catch (error) {
     if (signal.aborted) throw error;
-    clips = candidates.slice(0, options.count);
+    clips = keepBest(candidates, options.count, 70);
     note += `Notation à l'écoute impossible, scores issus du texte seul : ${error instanceof Error ? error.message : error}`;
   }
   await insertClips(project.id, clips);
@@ -219,7 +223,7 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
 export async function analyzeYouTube(project: Project, duration: number, progress: Progress, signal: AbortSignal): Promise<string> {
   const options = project.options as unknown as ProjectOptions;
   const windows = Math.max(1, Math.ceil(duration / WINDOW));
-  const perWindow = Math.min(15, Math.max(2, Math.ceil((options.count * 2) / windows)));
+  const perWindow = options.count ? Math.min(15, Math.max(2, Math.ceil((options.count * 2) / windows))) : 8;
   const length = clipLength(options);
   const starts = Array.from({ length: windows }, (_, i) => i * WINDOW).filter((from) => Math.floor(duration) - from >= 20);
   let done = 0;
@@ -232,7 +236,8 @@ export async function analyzeYouTube(project: Project, duration: number, progres
     progress("Visionnage de la vidéo", ++done / starts.length);
     return reply;
   });
-  const clips = selectClips(replies.flatMap((r) => r.candidates), null, options.count, length);
+  const found = selectClips(replies.flatMap((r) => r.candidates), null, options.count || AUTO_MAX, length);
+  const clips = keepBest(found, options.count, 65);
   if (!clips.length) {
     throw new StepError({ step: "Analyse de la vidéo", cause: "Aucun extrait trouvé.", action: "Vérifie que la vidéo est publique." });
   }

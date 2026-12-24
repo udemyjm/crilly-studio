@@ -117,6 +117,14 @@ function fitTimes<T extends Candidate>(c: T, { min, max }: ClipLength): T | null
   return { ...c, end: round(c.start + Math.min(max, Math.max(min, length))) };
 }
 
+export const AUTO_MAX = 15;
+
+/** Sans nombre imposé : tous les extraits assez bons, trois au minimum s'il y en a. */
+export function keepBest<T extends { score: number }>(sorted: T[], count: number, threshold: number): T[] {
+  if (count) return sorted.slice(0, count);
+  return sorted.filter((c, i) => i < 3 || c.score >= threshold).slice(0, AUTO_MAX);
+}
+
 /** Une ligne par phrase : `[début - fin] texte`. */
 export function formatTranscript(words: Word[], loud: number[] = []): string {
   const lines: string[] = [];

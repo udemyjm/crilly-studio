@@ -7,7 +7,7 @@ import { buildSrt } from "@/lib/core/captions";
 import { outputDuration } from "@/lib/core/timeline";
 import type { CaptionPosition, CaptionStyle, ClipSettings, FrameMode } from "@/lib/core/types";
 import { clipRange, framingFor, timeline, type ClipSource } from "@/lib/compose";
-import { deleteRender, downloadUrl, type ClipRow, type RenderRow } from "@/lib/data";
+import { deleteRender, type ClipRow, type RenderRow } from "@/lib/data";
 import FacecamPicker from "./FacecamPicker";
 import { MODES } from "./Home";
 import Preview from "./Preview";
@@ -37,12 +37,14 @@ type Props = {
   settings: ClipSettings;
   render: RenderRow | null;
   busy: boolean;
+  /** Un MP4 à jour est déjà prêt sur ce PC. */
+  ready: boolean;
   onChange: (patch: { start_s?: number; end_s?: number; settings?: ClipSettings }) => void;
-  onGenerate: () => void;
+  onDownload: () => void;
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, preview, settings, render, busy, onChange, onGenerate, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, settings, render, busy, ready, onChange, onDownload, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -112,11 +114,10 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
     URL.revokeObjectURL(link.href);
   }
 
-  async function stored(action: "download" | "delete") {
+  async function stored() {
     if (!render) return;
     try {
-      if (action === "download") window.location.assign(await downloadUrl(render.storage_path, "clip.mp4"));
-      else if (confirm("Supprimer le MP4 enregistré en ligne ?")) {
+      if (confirm("Supprimer le MP4 enregistré en ligne ?")) {
         await deleteRender(render);
         onDeleted();
       }
@@ -232,15 +233,16 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
         )}
 
         <section className={`${card} flex flex-wrap items-center gap-3`}>
-          <button className={primary} disabled={busy || !source} onClick={onGenerate}>Générer le MP4</button>
+          <button className={primary} disabled={busy || (!ready && !source)} onClick={onDownload}>
+            {ready ? "Télécharger le MP4" : "Mettre à jour et télécharger"}
+          </button>
           <button className={button} disabled={!edit} onClick={srt}>Télécharger le .srt</button>
           <button className={button} onClick={() => navigator.clipboard.writeText(description).then(() => setCopied(true))}>
             {copied ? "Copié" : "Copier accroche et description"}
           </button>
           {render && (
             <>
-              <button className={button} onClick={() => stored("download")}>Télécharger ({megabytes(Number(render.size_bytes))})</button>
-              <button className={button} onClick={() => stored("delete")}>Supprimer le MP4</button>
+              <button className={button} onClick={stored}>Supprimer la copie en ligne ({megabytes(Number(render.size_bytes))})</button>
             </>
           )}
         </section>

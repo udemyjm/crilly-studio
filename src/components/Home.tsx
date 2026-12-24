@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { run } from "@/engine/client";
+import { requestStart } from "@/lib/autostart";
+import { captureSupported, closeShare, openShare } from "@/lib/capture";
 import { CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
 import { check, deleteProject, STORAGE_LIMIT, storageUsed, type Project } from "@/lib/data";
 import { removeSources, saveSource } from "@/lib/opfs";
@@ -23,7 +25,7 @@ export default function Home({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
-  const [count, setCount] = useState(5);
+  const [count, setCount] = useState("");
   const [minClip, setMinClip] = useState(MIN_CLIP);
   const [maxClip, setMaxClip] = useState(MAX_CLIP);
   const [language, setLanguage] = useState("auto");
@@ -33,6 +35,10 @@ export default function Home({ projects }: { projects: Project[] }) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [used, setUsed] = useState<number | null>(null);
 
+  const videoId = file ? null : youtubeId(url);
+  const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => void (fileUrl && URL.revokeObjectURL(fileUrl)), [fileUrl]);
+
   useEffect(() => {
     storageUsed().then(setUsed, () => setUsed(null));
   }, []);
@@ -40,16 +46,17 @@ export default function Home({ projects }: { projects: Project[] }) {
   async function create(event: FormEvent) {
     event.preventDefault();
     setFailure(null);
-    const videoId = youtubeId(url);
     if (!file && !videoId) {
       setFailure({ step: "Import", cause: "Aucune vidéo.", action: "Dépose un fichier ou colle un lien YouTube valide." });
       return;
     }
     setBusy(true);
     try {
+      // En premier : le navigateur n'autorise le partage que dans la foulée du clic.
+      if (videoId && captureSupported()) await openShare();
       const info = file ? await run("probe", { file }) : null;
       const length = clipLength({ minClip, maxClip });
-      const options: ProjectOptions = { count, language, content, mode, minClip: length.min, maxClip: length.max };
+      const options: ProjectOptions = { count: Math.min(15, Math.max(0, Math.round(Number(count)) || 0)), language, content, mode, minClip: length.min, maxClip: length.max };
       const row = check(
         "Création du projet",
         await browserClient()
@@ -66,8 +73,10 @@ export default function Home({ projects }: { projects: Project[] }) {
           .single(),
       )!;
       if (file) await saveSource(`${row.id}-source`, file);
+      requestStart(row.id);
       router.push(`/projects/${row.id}`);
     } catch (error) {
+      closeShare();
       setFailure(toFailure("Import", error));
       setBusy(false);
     }
@@ -107,8 +116,22 @@ export default function Home({ projects }: { projects: Project[] }) {
         <label className="flex flex-col gap-1 text-sm">
           Ou un lien YouTube (vidéo publique)
           <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" disabled={Boolean(file)} />
+          {url && !file && !videoId && <span className="text-amber-300">Lien non reconnu.</span>}
         </label>
+        {videoId && (
+          <iframe
+            title="Aperçu de la vidéo"
+            src={`https://www.youtube.com/embed/${videoId}`}
+            className="aspect-video w-full max-w-xl rounded-lg bg-black"
+            allow="encrypted-media; picture-in-picture"
+          />
+        )}
+        {fileUrl && <video src={fileUrl} controls className="aspect-video w-full max-w-xl rounded-lg bg-black" />}
         <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-sm">
+            Nombre de clips (facultatif)
+            <input className={field} type="number" min={1} max={15} placeholder="Auto" value={count} onChange={(e) => setCount(e.target.value)} />
+          </label>
           <label className="flex flex-col gap-1 text-sm">
             Durée minimale (s)
             <input className={field} type="number" min={CLIP_FLOOR} max={CLIP_CEILING - 5} value={minClip || ""} onChange={(e) => setMinClip(Number(e.target.value))} />
@@ -116,10 +139,6 @@ export default function Home({ projects }: { projects: Project[] }) {
           <label className="flex flex-col gap-1 text-sm">
             Durée maximale (s)
             <input className={field} type="number" min={CLIP_FLOOR + 5} max={CLIP_CEILING} value={maxClip || ""} onChange={(e) => setMaxClip(Number(e.target.value))} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Clips
-            <input className={field} type="number" min={1} max={10} value={count} onChange={(e) => setCount(Number(e.target.value))} />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Langue
@@ -150,8 +169,15 @@ export default function Home({ projects }: { projects: Project[] }) {
         </div>
         <ErrorBox failure={failure} />
         <button className={primary} disabled={busy}>
-          {busy ? "Préparation…" : "Créer le projet"}
+          {busy ? "Préparation…" : "Générer les clips"}
         </button>
+        {videoId && (
+          <p className="text-sm text-zinc-400">
+            Autorise le partage de <strong>cet onglet avec le son</strong>. Après l&apos;analyse, la vidéo est lue clip par clip pour
+            l&apos;enregistrer : laisse l&apos;onglet au premier plan, fenêtre agrandie. Avec le fichier vidéo, rien de tout ça et une
+            meilleure netteté.
+          </p>
+        )}
         <p className="text-xs text-zinc-500">Utilise uniquement des contenus qui sont à toi ou que tu es autorisé à réutiliser.</p>
       </form>
 

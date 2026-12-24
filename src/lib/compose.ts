@@ -4,7 +4,7 @@ import type { Framing, RenderInput } from "@/engine/protocol";
 import { silences } from "./core/signals";
 import { keptSegments, outputWords, type Segment } from "./core/timeline";
 import type { ClipSettings, Word } from "./core/types";
-import { cachedStep, saveRender, type ClipRow } from "./data";
+import { cachedStep, type ClipRow } from "./data";
 
 /** Vidéo utilisée pour un clip : le fichier complet, ou sa capture décalée de `offset` secondes. */
 export type ClipSource = { file: Blob; key: string; offset: number; words: Word[]; levels: number[]; approximate: boolean };
@@ -90,7 +90,7 @@ export function renderInput(
   };
 }
 
-/** Génère le MP4 d'un clip et le range dans le stockage. */
+/** Produit le MP4 d'un clip. */
 export async function generateClip(
   source: ClipSource,
   clip: ClipRow,
@@ -103,18 +103,19 @@ export async function generateClip(
   }
   const { start, end } = clipRange(clip, source);
   const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", 0.3 * v), signal).promise;
-  const result = await run("render", renderInput(source, framing, clip, settings), {
+  return run("render", renderInput(source, framing, clip, settings), {
     signal,
-    progress: (v) => progress("Encodage", 0.3 + 0.67 * v),
+    progress: (v) => progress("Encodage", 0.3 + 0.7 * v),
   });
-  progress("Enregistrement", 0.97);
-  let stored = true;
-  let storageError = "";
-  try {
-    await saveRender(clip, result.blob, result.width, result.height, result.duration);
-  } catch (error) {
-    stored = false;
-    storageError = error instanceof Error ? error.message : String(error);
-  }
-  return { ...result, stored, storageError };
 }
+
+const stable = (value: unknown): string =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? `{${Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}:${stable(v)}`)
+        .join(",")}}`
+    : JSON.stringify(value);
+
+/** Change dès qu'un réglage qui modifie la vidéo change. */
+export const signature = (clip: ClipRow, settings: ClipSettings) => stable([clip.start_s, clip.end_s, clip.title, settings]);

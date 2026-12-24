@@ -4,7 +4,7 @@ import { shouldCloseChunk } from "./chunks";
 import { buildShots, cover, layoutAt, suggestFacecam, type Face } from "./framing";
 import { integratedLoudness, limit, normalizeLoudness } from "./loudness";
 import { mapLimit } from "./parallel";
-import { fitToWords, selectClips, weightedScore } from "./selection";
+import { fitToWords, keepBest, selectClips, weightedScore } from "./selection";
 import { loudSeconds, silences } from "./signals";
 import { keptSegments, outputDuration, outputWords, toOutputTime, toSourceTime } from "./timeline";
 import { clipLength, MAX_CLIP, MIN_CLIP, type Word } from "./types";
@@ -61,6 +61,12 @@ describe("sélection", () => {
     });
     expect(out).toEqual([30, 10, 20, 5, 1]);
     expect(peak).toBe(2);
+  });
+  it("choisit seul le nombre de clips selon leur qualité", () => {
+    const list = [90, 75, 50, 45, 20].map((score) => ({ score }));
+    expect(keepBest(list, 0, 60).map((c) => c.score)).toEqual([90, 75, 50]);
+    expect(keepBest([{ score: 90 }, ...Array(20).fill({ score: 80 })], 0, 60)).toHaveLength(15);
+    expect(keepBest(list, 4, 60)).toHaveLength(4);
   });
   it("pondère les notes", () => {
     expect(weightedScore({ hook: 100, payoff: 0, autonomy: 0, energy: 0 })).toBe(35);
