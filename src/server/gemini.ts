@@ -1,5 +1,5 @@
 import "server-only";
-import { GoogleGenAI, type Part } from "@google/genai";
+import { GoogleGenAI, type MediaResolution, type Part, type ThinkingLevel } from "@google/genai";
 import { z } from "zod";
 
 export const models = () => ({
@@ -47,7 +47,11 @@ export async function withRetry<T>(call: () => Promise<T>, attempts = 3, delay =
 }
 
 /** JSON validé, avec repli sur le modèle léger (quota quotidien bien plus large). */
-export async function generateJson<T extends z.ZodType>(parts: Part[], schema: T): Promise<{ data: z.infer<T>; model: string }> {
+export async function generateJson<T extends z.ZodType>(
+  parts: Part[],
+  schema: T,
+  speed: { mediaResolution?: MediaResolution; thinking?: ThinkingLevel } = {},
+): Promise<{ data: z.infer<T>; model: string }> {
   const ai = gemini();
   const { analyze, lite } = models();
   const list = [...new Set([analyze, lite])];
@@ -60,7 +64,13 @@ export async function generateJson<T extends z.ZodType>(parts: Part[], schema: T
           ai.models.generateContent({
             model,
             contents: [{ role: "user", parts }],
-            config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(schema) },
+            config: {
+              responseMimeType: "application/json",
+              responseJsonSchema: z.toJSONSchema(schema),
+              ...(speed.mediaResolution ? { mediaResolution: speed.mediaResolution } : {}),
+              // Le modèle léger réfléchit déjà au minimum par défaut.
+              ...(speed.thinking && !last ? { thinkingConfig: { thinkingLevel: speed.thinking } } : {}),
+            },
           }),
         last ? 3 : 1,
       );

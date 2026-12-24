@@ -28,6 +28,20 @@ export function timeline(source: ClipSource, start: number, end: number, setting
 
 const FRAMING_MARGIN = 3;
 
+type FramingJob = { promise: Promise<Framing>; listeners: Set<(v: number) => void> };
+const inflight = new Map<string, FramingJob>();
+
+/** L'attente s'annule, pas le calcul : il sert aussi à la préparation en arrière-plan. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException("Annulé", "AbortError"));
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject);
+  });
+}
+
 /** Analyse de cadrage, avec une marge pour ajuster les coupes sans tout recalculer. */
 export function framingFor(
   projectId: string,
@@ -40,7 +54,18 @@ export function framingFor(
   const from = Math.max(0, Math.floor((start - FRAMING_MARGIN) / 5) * 5);
   const to = Math.ceil((end + FRAMING_MARGIN) / 5) * 5;
   const key = `framing:${source.key}:${from}:${to}`;
-  return { key, promise: cachedStep(projectId, key, () => run("framing", { file: source.file, start: from, end: to }, { progress, signal })) };
+  const id = `${projectId}:${key}`;
+  let job = inflight.get(id);
+  if (!job) {
+    const listeners = new Set<(v: number) => void>();
+    const promise = cachedStep(projectId, key, () =>
+      run("framing", { file: source.file, start: from, end: to }, { progress: (v) => listeners.forEach((l) => l(v)) }),
+    ).finally(() => inflight.delete(id));
+    job = { promise, listeners };
+    inflight.set(id, job);
+  }
+  if (progress) job.listeners.add(progress);
+  return { key, promise: abortable(job.promise, signal) };
 }
 
 export function renderInput(
@@ -77,12 +102,12 @@ export async function generateClip(
     throw new Error("Trace d'abord la zone facecam (mode gaming).");
   }
   const { start, end } = clipRange(clip, source);
-  const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", v), signal).promise;
+  const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", 0.3 * v), signal).promise;
   const result = await run("render", renderInput(source, framing, clip, settings), {
     signal,
-    progress: (v) => progress("Encodage", v),
+    progress: (v) => progress("Encodage", 0.3 + 0.67 * v),
   });
-  progress("Enregistrement", 1);
+  progress("Enregistrement", 0.97);
   let stored = true;
   let storageError = "";
   try {

@@ -40,6 +40,28 @@ export const clipSettings = (clip: ClipRow, mode: FrameMode): ClipSettings => ({
   ...(clip.settings as Partial<ClipSettings> | null),
 });
 
+export async function saveStep(projectId: string, step: string, result: unknown) {
+  check(
+    step,
+    await browserClient()
+      .from("jobs")
+      .upsert(
+        { project_id: projectId, step, status: "done", progress: 1, result: result as Json, updated_at: new Date().toISOString() },
+        { onConflict: "project_id,step" },
+      ),
+  );
+}
+
+/** Dernières captures faites pour chaque clip d'un projet. */
+export async function loadCaptures(projectId: string): Promise<Map<string, CaptureMeta>> {
+  const rows = check("Captures", await browserClient().from("jobs").select("step, result").eq("project_id", projectId)) ?? [];
+  return new Map(
+    rows.filter((r) => r.step.startsWith("capture:")).map((r) => [r.step.slice("capture:".length), r.result as CaptureMeta]),
+  );
+}
+
+export type CaptureMeta = { key: string; offset: number; end: number };
+
 /** Résultat d'une étape déjà faite, ou exécution puis mémorisation (reprise après erreur). */
 export async function cachedStep<T>(projectId: string, step: string, run: () => Promise<T>): Promise<T> {
   const db = browserClient();

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { run } from "@/engine/client";
-import type { ContentKind, FrameMode, ProjectOptions } from "@/lib/core/types";
+import { CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
 import { check, deleteProject, STORAGE_LIMIT, storageUsed, type Project } from "@/lib/data";
 import { removeSources, saveSource } from "@/lib/opfs";
 import { browserClient } from "@/lib/supabase/client";
@@ -24,6 +24,8 @@ export default function Home({ projects }: { projects: Project[] }) {
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const [count, setCount] = useState(5);
+  const [minClip, setMinClip] = useState(MIN_CLIP);
+  const [maxClip, setMaxClip] = useState(MAX_CLIP);
   const [language, setLanguage] = useState("auto");
   const [content, setContent] = useState<ContentKind>("youtube");
   const [mode, setMode] = useState<FrameMode>("face");
@@ -46,7 +48,8 @@ export default function Home({ projects }: { projects: Project[] }) {
     setBusy(true);
     try {
       const info = file ? await run("probe", { file }) : null;
-      const options: ProjectOptions = { count, language, content, mode };
+      const length = clipLength({ minClip, maxClip });
+      const options: ProjectOptions = { count, language, content, mode, minClip: length.min, maxClip: length.max };
       const row = check(
         "Création du projet",
         await browserClient()
@@ -105,7 +108,15 @@ export default function Home({ projects }: { projects: Project[] }) {
           Ou un lien YouTube (vidéo publique)
           <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" disabled={Boolean(file)} />
         </label>
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-sm">
+            Durée minimale (s)
+            <input className={field} type="number" min={CLIP_FLOOR} max={CLIP_CEILING - 5} value={minClip || ""} onChange={(e) => setMinClip(Number(e.target.value))} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Durée maximale (s)
+            <input className={field} type="number" min={CLIP_FLOOR + 5} max={CLIP_CEILING} value={maxClip || ""} onChange={(e) => setMaxClip(Number(e.target.value))} />
+          </label>
           <label className="flex flex-col gap-1 text-sm">
             Clips
             <input className={field} type="number" min={1} max={10} value={count} onChange={(e) => setCount(Number(e.target.value))} />

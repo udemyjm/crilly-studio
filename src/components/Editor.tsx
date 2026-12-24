@@ -32,6 +32,8 @@ const POSITIONS: [CaptionPosition, string][] = [
 type Props = {
   clip: ClipRow;
   source: ClipSource | null;
+  /** Faux quand l'aperçu est affiché ailleurs (lecteur YouTube). */
+  preview: boolean;
   settings: ClipSettings;
   render: RenderRow | null;
   busy: boolean;
@@ -40,7 +42,7 @@ type Props = {
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, settings, render, busy, onChange, onGenerate, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, settings, render, busy, onChange, onGenerate, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -124,13 +126,13 @@ export default function Editor({ clip, source, settings, render, busy, onChange,
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
-      <div>
+    <div className={preview ? "grid gap-6 xl:grid-cols-[320px_1fr]" : "grid gap-6"}>
+      <div className={preview ? "" : "hidden"}>
         {source && edit && scene ? (
           <Preview file={source.file} segments={edit.segments} scene={scene} />
         ) : (
           <div className="flex aspect-[9/16] w-full max-w-[320px] items-center justify-center rounded-xl bg-zinc-900 p-4 text-center text-sm text-zinc-500">
-            {source ? "Analyse du cadrage…" : "Aperçu disponible avec le fichier ou la capture."}
+            {source ? "Analyse du cadrage…" : "Aperçu disponible avec le fichier."}
           </div>
         )}
         {analysing !== null && <div className="mt-2 max-w-[320px]"><ProgressBar label="Cadrage" value={analysing} /></div>}
