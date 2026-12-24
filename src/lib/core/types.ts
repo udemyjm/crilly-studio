@@ -51,10 +51,25 @@ export type ProjectOptions = {
   language: string;
   content: ContentKind;
   mode: FrameMode;
+  minClip?: number;
+  maxClip?: number;
 };
 
 export const MIN_CLIP = 20;
 export const MAX_CLIP = 65;
+export const CLIP_FLOOR = 10;
+export const CLIP_CEILING = 180;
+
+export type ClipLength = { min: number; max: number };
+
+export const DEFAULT_LENGTH: ClipLength = { min: MIN_CLIP, max: MAX_CLIP };
+
+/** Durée demandée, ramenée entre 10 et 180 s avec au moins 5 s d'écart. */
+export function clipLength(options: { minClip?: number; maxClip?: number }): ClipLength {
+  const min = Math.round(Math.min(CLIP_CEILING - 5, Math.max(CLIP_FLOOR, options.minClip || MIN_CLIP)));
+  const max = Math.round(Math.min(CLIP_CEILING, Math.max(min + 5, options.maxClip || MAX_CLIP)));
+  return { min, max };
+}
 export const LEVEL_STEP = 0.1;
 export const FPS = 30;
 export const OUT_W = 1080;

@@ -27,7 +27,7 @@ export async function userId(): Promise<string> {
 }
 
 export const projectOptions = (project: Project): ProjectOptions => ({
-  count: 5,
+  count: 0,
   language: "auto",
   content: "youtube",
   mode: "face",
@@ -39,6 +39,36 @@ export const clipSettings = (clip: ClipRow, mode: FrameMode): ClipSettings => ({
   mode,
   ...(clip.settings as Partial<ClipSettings> | null),
 });
+
+export async function saveStep(projectId: string, step: string, result: unknown) {
+  check(
+    step,
+    await browserClient()
+      .from("jobs")
+      .upsert(
+        { project_id: projectId, step, status: "done", progress: 1, result: result as Json, updated_at: new Date().toISOString() },
+        { onConflict: "project_id,step" },
+      ),
+  );
+}
+
+/** Dernières captures faites pour chaque clip d'un projet. */
+export async function loadCaptures(projectId: string): Promise<Map<string, CaptureMeta>> {
+  const rows = check("Captures", await browserClient().from("jobs").select("step, result").eq("project_id", projectId)) ?? [];
+  return new Map(
+    rows.filter((r) => r.step.startsWith("capture:")).map((r) => [r.step.slice("capture:".length), r.result as CaptureMeta]),
+  );
+}
+
+/** Signature des MP4 déjà produits, pour savoir s'ils sont à jour. */
+export async function loadOutputs(projectId: string): Promise<Map<string, string>> {
+  const rows = check("Clips", await browserClient().from("jobs").select("step, result").eq("project_id", projectId)) ?? [];
+  return new Map(
+    rows.filter((r) => r.step.startsWith("output:")).map((r) => [r.step.slice(7), (r.result as { signature: string }).signature]),
+  );
+}
+
+export type CaptureMeta = { key: string; offset: number; end: number };
 
 /** Résultat d'une étape déjà faite, ou exécution puis mémorisation (reprise après erreur). */
 export async function cachedStep<T>(projectId: string, step: string, run: () => Promise<T>): Promise<T> {
@@ -85,11 +115,6 @@ export async function saveRender(clip: ClipRow, blob: Blob, width: number, heigh
         { onConflict: "storage_path" },
       ),
   );
-}
-
-export async function downloadUrl(path: string, name: string): Promise<string> {
-  const data = check("Téléchargement", await browserClient().storage.from("clips").createSignedUrl(path, 300, { download: name }));
-  return data!.signedUrl;
 }
 
 async function removeFiles(paths: string[]) {

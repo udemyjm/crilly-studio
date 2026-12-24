@@ -3,6 +3,10 @@ import { z } from "zod";
 
 export const content = z.enum(["youtube", "gaming"]);
 
+export const length = z
+  .object({ min: z.number().int().min(10).max(175), max: z.number().int().min(15).max(180) })
+  .refine((l) => l.max > l.min);
+
 export const Candidates = z.object({
   clips: z.array(
     z.object({

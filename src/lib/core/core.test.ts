@@ -3,10 +3,11 @@ import { buildSrt, captionGroups, captionY } from "./captions";
 import { shouldCloseChunk } from "./chunks";
 import { buildShots, cover, layoutAt, suggestFacecam, type Face } from "./framing";
 import { integratedLoudness, limit, normalizeLoudness } from "./loudness";
-import { fitToWords, selectClips, weightedScore } from "./selection";
+import { mapLimit } from "./parallel";
+import { fitToWords, keepBest, selectClips, weightedScore } from "./selection";
 import { loudSeconds, silences } from "./signals";
 import { keptSegments, outputDuration, outputWords, toOutputTime, toSourceTime } from "./timeline";
-import { MAX_CLIP, MIN_CLIP, type Word } from "./types";
+import { clipLength, MAX_CLIP, MIN_CLIP, type Word } from "./types";
 
 /** Phrases de 10 mots d'une demi-seconde, séparées par une courte pause. */
 const words: Word[] = Array.from({ length: 300 }, (_, i) => {
@@ -38,6 +39,34 @@ describe("sélection", () => {
     expect(fitToWords(candidate(9000, 9030), words)).toBeNull();
     const kept = selectClips([candidate(10, 40, 90), candidate(12, 42, 80), candidate(80, 110, 70)], words, 5);
     expect(kept.map((c) => c.score)).toEqual([90, 70]);
+  });
+  it("respecte la durée demandée, avec ou sans transcription", () => {
+    for (const length of [{ min: 10, max: 20 }, { min: 60, max: 90 }]) {
+      for (const clip of [fitToWords(candidate(20, 55), words, length)!, selectClips([candidate(20, 55)], null, 1, length)[0]!]) {
+        expect(clip.end - clip.start).toBeGreaterThanOrEqual(length.min - 1);
+        expect(clip.end - clip.start).toBeLessThanOrEqual(length.max);
+      }
+    }
+    expect(clipLength({ minClip: 2, maxClip: 999 })).toEqual({ min: 10, max: 180 });
+    expect(clipLength({ minClip: 60, maxClip: 30 })).toEqual({ min: 60, max: 65 });
+  });
+  it("limite le parallélisme et garde l'ordre", async () => {
+    let running = 0;
+    let peak = 0;
+    const out = await mapLimit([30, 10, 20, 5, 1], 2, async (ms) => {
+      peak = Math.max(peak, ++running);
+      await new Promise((r) => setTimeout(r, ms));
+      running--;
+      return ms;
+    });
+    expect(out).toEqual([30, 10, 20, 5, 1]);
+    expect(peak).toBe(2);
+  });
+  it("choisit seul le nombre de clips selon leur qualité", () => {
+    const list = [90, 75, 50, 45, 20].map((score) => ({ score }));
+    expect(keepBest(list, 0, 60).map((c) => c.score)).toEqual([90, 75, 50]);
+    expect(keepBest([{ score: 90 }, ...Array(20).fill({ score: 80 })], 0, 60)).toHaveLength(15);
+    expect(keepBest(list, 4, 60)).toHaveLength(4);
   });
   it("pondère les notes", () => {
     expect(weightedScore({ hook: 100, payoff: 0, autonomy: 0, energy: 0 })).toBe(35);

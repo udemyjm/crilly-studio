@@ -72,6 +72,10 @@ function generated(prompt) {
     }));
     return { ratings };
   }
+  if (prompt.includes("Regarde et écoute cette portion")) {
+    const from = Number(prompt.match(/entre (\d+) et \d+\./)[1]);
+    return { clips: [[20, 45], [100, 130]].map(([start, end], i) => ({ title: `Passage ${from}-${i}`, reason: "test", description: "test", score: 90 - i * 10 - from / 100, start: from + start, end: from + end })) };
+  }
   if (prompt.includes("Repère les")) {
     return { clips: [[0, 24], [30, 55]].map(([start, end], i) => ({ title: `Candidat ${i + 1}`, reason: "test", description: "test", score: 80 - i * 10, start, end })) };
   }

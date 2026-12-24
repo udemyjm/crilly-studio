@@ -33,13 +33,14 @@ test("de l'import au MP4 9:16", async ({ page }) => {
   await page.getByRole("button", { name: "Se connecter" }).click();
 
   await page.locator('input[type="file"]').setInputFiles(video);
-  await page.getByLabel("Clips").fill("2");
-  await page.getByRole("button", { name: "Créer le projet" }).click();
+  // Un seul clic : analyse puis MP4 de chaque clip, sans nombre imposé.
+  const started = Date.now();
+  await page.getByRole("button", { name: "Générer les clips" }).click();
   await expect(page).toHaveURL(/projects\//);
-  await page.getByRole("button", { name: "Lancer l'analyse" }).click();
-  await expect(page.getByText("Le défi numéro 1").first()).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole("button", { name: "Tout télécharger (2)" })).toBeVisible({ timeout: 180_000 });
+  const elapsed = (Date.now() - started) / 1000;
 
-  // Aperçu : le cadrage est analysé et l'image n'est pas noire.
+  // Aperçu : l'image n'est pas noire.
   const canvas = page.locator("canvas").first();
   await expect(canvas).toBeVisible({ timeout: 90_000 });
   await expect
@@ -47,13 +48,10 @@ test("de l'import au MP4 9:16", async ({ page }) => {
     .toBeGreaterThan(0);
   await page.screenshot({ path: "test-results/studio.png", fullPage: true });
 
-  const download = page.waitForEvent("download", { timeout: 180_000 });
-  const started = Date.now();
-  await page.getByRole("button", { name: "Générer le MP4" }).click();
+  const download = page.waitForEvent("download", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Télécharger le MP4" }).click();
   const file = `${dir}/clip.mp4`;
   await (await download).saveAs(file);
-  const elapsed = (Date.now() - started) / 1000;
-  await expect(page.getByText("Clip généré et enregistré.")).toBeVisible();
 
   const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", file]).toString());
   const picture = probe.streams.find((s: { codec_type: string }) => s.codec_type === "video");
@@ -65,7 +63,7 @@ test("de l'import au MP4 9:16", async ({ page }) => {
   expect(Number(probe.format.size)).toBeLessThan(50 * 1024 * 1024);
   const report = spawnSync("ffmpeg", ["-i", file, "-af", "ebur128", "-f", "null", "-"]).stderr.toString();
   const lufs = Number([...report.matchAll(/I:\s+(-[\d.]+) LUFS/g)].pop()![1]);
-  console.log(`clip ${duration.toFixed(1)} s généré en ${elapsed.toFixed(1)} s, ${lufs} LUFS`);
+  console.log(`2 clips analysés et générés en ${elapsed.toFixed(1)} s ; premier : ${duration.toFixed(1)} s, ${lufs} LUFS`);
   expect(Math.abs(lufs + 14)).toBeLessThan(1.5);
 
   // Montage par le texte : retirer un mot raccourcit la vidéo.
@@ -74,10 +72,16 @@ test("de l'import au MP4 9:16", async ({ page }) => {
   await page.getByRole("button", { name: "regarde", exact: true }).first().click();
   await page.getByRole("button", { name: "Retirer de la vidéo" }).click();
   await expect.poll(length).not.toBe(before);
+  // Clip modifié : le MP4 est refait avant le téléchargement.
+  const updated = page.waitForEvent("download", { timeout: 120_000 });
+  await page.getByRole("button", { name: "Mettre à jour et télécharger" }).click();
+  await (await updated).saveAs(`${dir}/clip2.mp4`);
+  await expect(page.getByRole("button", { name: "Télécharger le MP4" })).toBeVisible();
 
   // Au rechargement, tout est repris sans nouvel appel d'analyse.
   await page.reload();
   await expect(page.getByText("Le défi numéro 1").first()).toBeVisible();
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Tout télécharger (2)" })).toBeVisible();
   expect(errors.filter((e) => !e.includes("400"))).toEqual([]);
 });
