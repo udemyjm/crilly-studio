@@ -1,10 +1,27 @@
 # Crilly Studio
 
-Studio web de clipping vidéo : une longue vidéo devient des clips 9:16 sous-titrés. Rien à installer :
-le rendu se fait dans le navigateur (Chrome, Edge ou Brave sur ordinateur).
+Studio web de clipping vidéo : une longue vidéo devient des clips 9:16 sous-titrés.
+Rien à installer : le cadrage et le rendu se font dans Chrome, Edge ou Brave sur ordinateur.
+Uniquement pour tes contenus ou ceux que tu as le droit d'utiliser.
 
-État : phase 0 (comptes, base, stockage). Détails pour développer dans `CLAUDE.md`.
+## Utiliser
+1. Se connecter, puis importer un fichier vidéo (meilleure qualité, seule option pour Twitch et Kick)
+   ou coller un lien YouTube public.
+2. **Lancer l'analyse** : transcription, repérage des moments, notation.
+3. Ajuster un clip : début et fin, cadrage, sous-titres, mots à corriger ou à retirer.
+4. **Générer le MP4**. Garder l'onglet ouvert pendant le rendu.
+
+Avec un lien YouTube, l'export enregistre l'onglet pendant la lecture : autoriser le partage de
+l'onglet courant avec le son, et ne pas changer d'onglet.
+
+## Limites de l'offre gratuite
+- 1 Go de clips en ligne, 50 Mo par fichier ; rien n'est supprimé automatiquement.
+- Quotas Gemini par minute et par jour : une analyse interrompue reprend où elle s'était arrêtée.
+- Supabase met en pause un projet inactif pendant une semaine : le relancer depuis son tableau de bord.
 
 ## Mise en ligne
 1. Supabase : appliquer `supabase/migrations/`, désactiver les inscriptions publiques, créer le compte à la main.
 2. Vercel : variables de `.env.example`, puis déployer.
+
+## Développer
+Voir `CLAUDE.md`.

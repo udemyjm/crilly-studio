@@ -1,3 +1,4 @@
+import Home from "@/components/Home";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "./login/actions";
 
@@ -17,10 +18,7 @@ export default async function HomePage() {
     );
   }
 
-  const { data: projects, error } = await supabase
-    .from("projects")
-    .select("id, title, created_at")
-    .order("created_at", { ascending: false });
+  const { data: projects, error } = await supabase.from("projects").select("*").order("created_at", { ascending: false });
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
@@ -30,21 +28,12 @@ export default async function HomePage() {
           <button className="text-sm text-zinc-400 hover:text-zinc-100">Déconnexion</button>
         </form>
       </header>
-
       {error ? (
         <p role="alert" className="mt-8 text-red-400">
           Lecture des projets impossible : {error.message}. Vérifie que la migration est appliquée.
         </p>
-      ) : projects.length === 0 ? (
-        <p className="mt-8 text-zinc-400">Aucun projet. L&apos;import de vidéo arrive en phase 1.</p>
       ) : (
-        <ul className="mt-8 divide-y divide-zinc-800">
-          {projects.map((project) => (
-            <li key={project.id} className="py-3">
-              {project.title}
-            </li>
-          ))}
-        </ul>
+        <Home projects={projects} />
       )}
     </main>
   );
