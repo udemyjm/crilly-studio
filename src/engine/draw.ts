@@ -3,6 +3,7 @@ import { captionGroups, captionY, isKeyword, type CaptionGroup } from "@/lib/cor
 import { faceBand, layoutAt } from "@/lib/core/framing";
 import { OUT_H, OUT_W, type CaptionPosition, type CaptionStyle, type FrameMode, type Rect, type ShotOverride, type Word } from "@/lib/core/types";
 import type { Framing } from "./protocol";
+import { HOOK_SECONDS } from "@/lib/core/types";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -197,7 +198,7 @@ export function drawFrame(
     else context.drawImage(image, ...crop, dst.x, dst.y, dst.w, dst.h);
   }
 
-  if (scene.hook && t < 3) drawHook(context, scene.hook);
+  if (scene.hook && t < HOOK_SECONDS) drawHook(context, scene.hook);
 
   const group = groups.find((g) => t >= g.start && t < g.end);
   if (group && scene.style !== "none") {

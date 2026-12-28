@@ -45,7 +45,9 @@ export async function transcribe(audio: Blob, language: string) {
               },
             },
             store: false,
-          }),
+          },
+          // Sans cette borne, un modèle saturé peut retenir la requête plusieurs minutes.
+          { timeout: 90_000, maxRetries: 0 }),
         2,
       );
       const words = parseWords(interaction as unknown as Interaction);

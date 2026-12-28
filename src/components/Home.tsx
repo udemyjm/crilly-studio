@@ -25,7 +25,6 @@ export default function Home({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
-  const [count, setCount] = useState("");
   const [minClip, setMinClip] = useState(MIN_CLIP);
   const [maxClip, setMaxClip] = useState(MAX_CLIP);
   const [language, setLanguage] = useState("auto");
@@ -56,7 +55,8 @@ export default function Home({ projects }: { projects: Project[] }) {
       if (videoId && captureSupported()) await openShare();
       const info = file ? await run("probe", { file }) : null;
       const length = clipLength({ minClip, maxClip });
-      const options: ProjectOptions = { count: Math.min(15, Math.max(0, Math.round(Number(count)) || 0)), language, content, mode, minClip: length.min, maxClip: length.max };
+      // count 0 : l'IA garde tous les bons extraits.
+      const options: ProjectOptions = { count: 0, language, content, mode, minClip: length.min, maxClip: length.max };
       const row = check(
         "Création du projet",
         await browserClient()
@@ -128,10 +128,6 @@ export default function Home({ projects }: { projects: Project[] }) {
         )}
         {fileUrl && <video src={fileUrl} controls className="aspect-video w-full max-w-xl rounded-lg bg-black" />}
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-sm">
-            Nombre de clips (facultatif)
-            <input className={field} type="number" min={1} max={15} placeholder="Auto" value={count} onChange={(e) => setCount(e.target.value)} />
-          </label>
           <label className="flex flex-col gap-1 text-sm">
             Durée minimale (s)
             <input className={field} type="number" min={CLIP_FLOOR} max={CLIP_CEILING - 5} value={minClip || ""} onChange={(e) => setMinClip(Number(e.target.value))} />

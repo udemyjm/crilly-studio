@@ -21,7 +21,7 @@ window.YT = { Player: class {
     gain.gain.value = 0.1; tone.connect(gain).connect(audio.destination); tone.start();
     setTimeout(() => options.events.onReady(), 50);
   }
-  getDuration() { return 1900; }
+  getDuration() { return 850; }
   getCurrentTime() { return this.time; }
   seekTo(t) { this.time = t; }
   playVideo() { this.state = 1; }
@@ -49,7 +49,6 @@ test("lien YouTube : un clic, puis tous les clips enregistrés et prêts à tél
   await page.getByLabel("Ou un lien YouTube (vidéo publique)").fill("https://youtu.be/abcdefghijk");
   // Lien vérifié : la vidéo s'affiche avant de lancer.
   await expect(page.locator('iframe[title="Aperçu de la vidéo"]')).toBeVisible();
-  await page.getByLabel("Nombre de clips (facultatif)").fill("2");
   await page.getByLabel("Durée minimale (s)").fill("10");
   await page.getByLabel("Durée maximale (s)").fill("15");
   await page.getByRole("button", { name: "Générer les clips" }).click();

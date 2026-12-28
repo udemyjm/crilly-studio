@@ -46,11 +46,14 @@ export async function withRetry<T>(call: () => Promise<T>, attempts = 3, delay =
   }
 }
 
+/** Au-delà, le modèle principal est considéré comme saturé : on passe au léger sans attendre son erreur. */
+export const DEADLINE = 60_000;
+
 /** JSON validé, avec repli sur le modèle léger (quota quotidien bien plus large). */
 export async function generateJson<T extends z.ZodType>(
   parts: Part[],
   schema: T,
-  speed: { mediaResolution?: MediaResolution; thinking?: ThinkingLevel } = {},
+  speed: { mediaResolution?: MediaResolution; thinking?: ThinkingLevel; deadline?: number } = {},
 ): Promise<{ data: z.infer<T>; model: string }> {
   const ai = gemini();
   const { analyze, lite } = models();
@@ -70,6 +73,7 @@ export async function generateJson<T extends z.ZodType>(
               ...(speed.mediaResolution ? { mediaResolution: speed.mediaResolution } : {}),
               // Le modèle léger réfléchit déjà au minimum par défaut.
               ...(speed.thinking && !last ? { thinkingConfig: { thinkingLevel: speed.thinking } } : {}),
+              ...(last ? {} : { abortSignal: AbortSignal.timeout(speed.deadline ?? DEADLINE) }),
             },
           }),
         last ? 3 : 1,

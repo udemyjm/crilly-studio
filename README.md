@@ -7,7 +7,7 @@ Uniquement pour tes contenus ou ceux que tu as le droit d'utiliser.
 ## Utiliser
 1. Se connecter, puis coller un lien YouTube public (ou déposer un fichier vidéo : plus net, sans enregistrement,
    seule option pour Twitch et Kick). La vidéo s'affiche pour vérification.
-2. Choisir la durée des clips (10 à 180 s). Le nombre est facultatif : sans lui, seuls les bons extraits sont gardés.
+2. Choisir la durée des clips (10 à 180 s). L’IA décide du nombre : seuls les bons extraits sont gardés.
 3. **Générer les clips** : analyse, puis un MP4 par clip.
 4. Vérifier, **Télécharger** ou **Tout télécharger**. Un clip modifié est refait avant le téléchargement.
 

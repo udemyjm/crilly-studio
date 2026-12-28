@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
+import { HOOK_SECONDS } from "@/lib/core/types";
 import type { ClipRow } from "@/lib/data";
 import type { YouTubePlayer } from "@/lib/youtube";
 
@@ -19,6 +20,7 @@ type Props = {
 /** Aperçu immédiat d'un clip YouTube : le lecteur recadré en 9:16, en boucle entre début et fin. */
 export default function YouTubeFrame({ box, player, ready, clip, capturing, active }: Props) {
   const [playing, setPlaying] = useState(false);
+  const [intro, setIntro] = useState(true);
   const start = clip?.start_s;
   const end = clip?.end_s;
   const cropped = clip !== null && !capturing;
@@ -38,6 +40,7 @@ export default function YouTubeFrame({ box, player, ready, clip, capturing, acti
       const now = current.getCurrentTime();
       const isPlaying = current.getPlayerState() === 1;
       setPlaying(isPlaying);
+      setIntro(now < start + HOOK_SECONDS);
       if (isPlaying && (now >= end || now < start - 1)) current.seekTo(start, true);
     }, 200);
     return () => clearInterval(timer);
@@ -71,9 +74,11 @@ export default function YouTubeFrame({ box, player, ready, clip, capturing, acti
         {capturing && <div className="fixed inset-0 z-[60] cursor-none" />}
         {cropped && clip && (
           <button type="button" aria-label={playing ? "Pause" : "Lecture"} onClick={toggle} className="absolute inset-0">
-            <span className="absolute inset-x-4 top-[12%] flex justify-center">
-              <span className="rounded-lg bg-white px-2 py-1 text-sm font-bold text-zinc-950">{clip.title}</span>
-            </span>
+            {intro && (
+              <span className="absolute inset-x-4 top-[12%] flex justify-center">
+                <span className="rounded-lg bg-white px-2 py-1 text-sm font-bold text-zinc-950">{clip.title}</span>
+              </span>
+            )}
           </button>
         )}
       </div>
