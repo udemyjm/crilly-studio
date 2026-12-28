@@ -69,7 +69,7 @@ test("lien YouTube : aperçu sans capture d'écran, puis MP4 dès que le fichier
   await expect(page.getByText("Pour obtenir les MP4")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __captionsOff: number }).__captionsOff)).toBeGreaterThan(0);
 
-  await page.locator('input[type="file"]').setInputFiles(video);
+  await page.getByLabel("Ajouter la vidéo pour créer les MP4").setInputFiles(video);
   await expect(page.getByRole("status")).toBeVisible();
   const all = page.getByRole("button", { name: /Tout télécharger/ });
   await expect(all).toBeVisible({ timeout: 200_000 });
