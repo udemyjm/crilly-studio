@@ -1,7 +1,7 @@
 import type { Scores } from "./core/selection";
 import type { Candidate, Word } from "./core/types";
 
-export type ApiFailure = { step: string; cause: string; action: string };
+export type ApiFailure = { step: string; cause: string; action: string; /** Panne passagère : la demande peut être relancée telle quelle. */ retry?: boolean };
 
 export class StepError extends Error {
   constructor(public failure: ApiFailure) {
@@ -21,21 +21,44 @@ export type Rating = Scores & {
 };
 export type RateReply = { ratings: Rating[]; model: string };
 
-export async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
+/** Attentes avant de redemander quand Gemini est saturé. */
+const DELAYS = [20_000, 45_000, 90_000];
+
+function pause(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Annulé", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
   });
-  const data: unknown = await response.json().catch(() => null);
-  if (!response.ok || data === null) {
+}
+
+export async function post<T>(path: string, body: unknown, signal?: AbortSignal, onWait?: () => void, delays = DELAYS): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    const data: unknown = await response.json().catch(() => null);
+    if (response.ok && data !== null) return data as T;
     const failure = data as ApiFailure | null;
+    if ((failure?.retry || response.status === 504) && attempt < delays.length) {
+      onWait?.();
+      await pause(delays[attempt]!, signal);
+      continue;
+    }
     throw new StepError(
       failure?.cause
         ? failure
         : { step: path, cause: `Réponse ${response.status} du serveur.`, action: "Réessaie dans un instant." },
     );
   }
-  return data as T;
 }
