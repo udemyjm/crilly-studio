@@ -35,6 +35,7 @@ export type Scene = {
   overrides: Record<string, ShotOverride>;
   style: CaptionStyle;
   position: CaptionPosition;
+  size: number;
   hook: string | null;
   words: Word[];
 };
@@ -67,9 +68,9 @@ function box(context: Context, x: number, y: number, w: number, h: number, radiu
   context.fill();
 }
 
-function drawCaption(context: Context, group: CaptionGroup, style: Exclude<CaptionStyle, "none">, t: number, y: number) {
+function drawCaption(context: Context, group: CaptionGroup, style: Exclude<CaptionStyle, "none">, t: number, y: number, scaling: number) {
   const spec = STYLES[style];
-  let size: number = spec.size;
+  let size: number = Math.round(spec.size * scaling);
   const tokens = group.words.map((w) => clean(w.word, spec.upper));
   context.font = `${size}px ${spec.font}`;
   const widest = Math.max(...tokens.map((token) => context.measureText(token).width));
@@ -211,6 +212,6 @@ export function drawFrame(
     const band = near ? faceBand(layers, near.faces) : null;
     // En écran partagé, les sous-titres vont à la jonction des deux zones.
     const y = layers.length === 2 && !layers[0]!.blur && scene.position === "auto" ? layers[0]!.dst.h : captionY(scene.position, band);
-    drawCaption(context, group, scene.style, t, y);
+    drawCaption(context, group, scene.style, t, y, scene.size);
   }
 }

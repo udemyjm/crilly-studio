@@ -6,11 +6,19 @@ import { generateJson } from "./gemini";
 
 vi.mock("server-only", () => ({}));
 
-// Faux Gemini : le modèle principal ne répond jamais, comme lorsqu'il est saturé.
+// Faux Gemini : `main` décide de la réponse de chaque demande au modèle principal.
+let main: "ignore-first" | "fail" = "ignore-first";
+let asked = 0;
+const answer = JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: '{"ok":true}' }] } }] });
 const server = createServer((req, res) => {
-  if (!req.url!.includes("lite")) return;
   res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: '{"ok":true}' }] } }] }));
+  if (req.url!.includes("lite")) return res.end(answer);
+  asked++;
+  if (main === "fail") {
+    res.statusCode = 503;
+    return res.end(JSON.stringify({ error: { code: 503, message: "saturé" } }));
+  }
+  if (asked > 1) res.end(answer);
 });
 
 beforeAll(async () => {
@@ -23,10 +31,18 @@ afterAll(() => {
   server.close();
 });
 
-it("passe au modèle léger quand le principal ne répond pas à temps", async () => {
-  const started = Date.now();
-  const reply = await generateJson([{ text: "test" }], z.object({ ok: z.boolean() }), { deadline: 300 });
+const ask = () => generateJson([{ text: "test" }], z.object({ ok: z.boolean() }), { hedgeAfter: 300 });
+
+it("relance le modèle principal quand une demande reste sans réponse", async () => {
+  [main, asked] = ["ignore-first", 0];
+  const reply = await ask();
   expect(reply.data.ok).toBe(true);
-  expect(reply.model).toContain("lite");
-  expect(Date.now() - started).toBeLessThan(3000);
+  expect(reply.model).not.toContain("lite");
+  expect(asked).toBe(2);
+});
+
+it("ne passe au modèle léger que si le principal échoue deux fois", async () => {
+  [main, asked] = ["fail", 0];
+  expect((await ask()).model).toContain("lite");
+  expect(asked).toBe(2);
 });

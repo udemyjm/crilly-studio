@@ -6,12 +6,12 @@ import { keptSegments, outputWords, type Segment } from "./core/timeline";
 import type { ClipSettings, Word } from "./core/types";
 import { cachedStep, type ClipRow } from "./data";
 
-/** Vidéo utilisée pour un clip : le fichier complet, ou sa capture décalée de `offset` secondes. */
-export type ClipSource = { file: Blob; key: string; offset: number; words: Word[]; levels: number[]; approximate: boolean };
+/** Vidéo du projet et sa transcription. */
+export type ClipSource = { file: Blob; key: string; words: Word[]; levels: number[]; approximate: boolean };
 
-/** Début et fin du clip dans le temps de la vidéo utilisée. */
-export function clipRange(clip: { start_s: number; end_s: number }, source: ClipSource) {
-  return { start: Math.max(0, clip.start_s - source.offset), end: Math.max(0.1, clip.end_s - source.offset) };
+/** Début et fin du clip, bornés. */
+export function clipRange(clip: { start_s: number; end_s: number }) {
+  return { start: Math.max(0, clip.start_s), end: Math.max(0.1, clip.end_s) };
 }
 
 export function timeline(source: ClipSource, start: number, end: number, settings: ClipSettings) {
@@ -74,7 +74,7 @@ export function renderInput(
   clip: ClipRow,
   settings: ClipSettings,
 ): RenderInput {
-  const { start, end } = clipRange(clip, source);
+  const { start, end } = clipRange(clip);
   const { segments, words } = timeline(source, start, end, settings);
   return {
     file: source.file,
@@ -86,6 +86,7 @@ export function renderInput(
     overrides: settings.shots,
     style: settings.style,
     position: settings.position,
+    size: settings.size,
     hook: settings.hookTitle ? clip.title : null,
   };
 }
@@ -101,7 +102,7 @@ export async function generateClip(
   if (settings.mode === "gaming" && !settings.facecam) {
     throw new Error("Trace d'abord la zone facecam (mode gaming).");
   }
-  const { start, end } = clipRange(clip, source);
+  const { start, end } = clipRange(clip);
   const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", 0.3 * v), signal).promise;
   return run("render", renderInput(source, framing, clip, settings), {
     signal,

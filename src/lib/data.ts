@@ -1,5 +1,5 @@
 import type { Json, Database } from "./database.types";
-import { DEFAULT_SETTINGS, type ClipSettings, type FrameMode, type ProjectOptions, type Word } from "./core/types";
+import { DEFAULT_SETTINGS, type ClipSettings, type ProjectOptions, type Word } from "./core/types";
 import { StepError } from "./api";
 import { browserClient } from "./supabase/client";
 
@@ -34,9 +34,11 @@ export const projectOptions = (project: Project): ProjectOptions => ({
   ...(project.options as Partial<ProjectOptions> | null),
 });
 
-export const clipSettings = (clip: ClipRow, mode: FrameMode): ClipSettings => ({
+export const clipSettings = (clip: ClipRow, options: ProjectOptions): ClipSettings => ({
   ...DEFAULT_SETTINGS,
-  mode,
+  mode: options.mode,
+  style: options.style ?? DEFAULT_SETTINGS.style,
+  size: options.size ?? DEFAULT_SETTINGS.size,
   ...(clip.settings as Partial<ClipSettings> | null),
 });
 
@@ -52,14 +54,6 @@ export async function saveStep(projectId: string, step: string, result: unknown)
   );
 }
 
-/** Dernières captures faites pour chaque clip d'un projet. */
-export async function loadCaptures(projectId: string): Promise<Map<string, CaptureMeta>> {
-  const rows = check("Captures", await browserClient().from("jobs").select("step, result").eq("project_id", projectId)) ?? [];
-  return new Map(
-    rows.filter((r) => r.step.startsWith("capture:")).map((r) => [r.step.slice("capture:".length), r.result as CaptureMeta]),
-  );
-}
-
 /** Signature des MP4 déjà produits, pour savoir s'ils sont à jour. */
 export async function loadOutputs(projectId: string): Promise<Map<string, string>> {
   const rows = check("Clips", await browserClient().from("jobs").select("step, result").eq("project_id", projectId)) ?? [];
@@ -67,8 +61,6 @@ export async function loadOutputs(projectId: string): Promise<Map<string, string
     rows.filter((r) => r.step.startsWith("output:")).map((r) => [r.step.slice(7), (r.result as { signature: string }).signature]),
   );
 }
-
-export type CaptureMeta = { key: string; offset: number; end: number };
 
 /** Résultat d'une étape déjà faite, ou exécution puis mémorisation (reprise après erreur). */
 export async function cachedStep<T>(projectId: string, step: string, run: () => Promise<T>): Promise<T> {

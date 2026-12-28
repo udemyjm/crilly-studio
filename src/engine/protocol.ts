@@ -18,6 +18,7 @@ export type RenderInput = {
   overrides: Record<string, ShotOverride>;
   style: CaptionStyle;
   position: CaptionPosition;
+  size: number;
   hook: string | null;
 };
 

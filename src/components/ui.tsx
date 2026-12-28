@@ -60,5 +60,25 @@ export function ProgressBar({ label, value, onCancel }: { label: string; value: 
   );
 }
 
+/** Barre discrète pour un travail en arrière-plan. */
+export function MiniBar({ label, value, onCancel }: { label: string; value: number; onCancel: () => void }) {
+  return (
+    <div className="mt-2 text-xs text-zinc-400" role="status">
+      <div className="flex justify-between gap-2">
+        <span className="truncate">{label}</span>
+        <span className="shrink-0 tabular-nums">
+          {Math.round(value * 100)} %{" "}
+          <button type="button" className="underline hover:text-zinc-100" onClick={onCancel}>
+            Annuler
+          </button>
+        </span>
+      </div>
+      <div className="mt-1 h-1 overflow-hidden rounded bg-zinc-800">
+        <div className="h-full bg-yellow-400 transition-[width] duration-500" style={{ width: `${value * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} Mo`;
 export const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;

@@ -30,7 +30,7 @@ async function base64(blob: Blob): Promise<string> {
   return url.slice(url.indexOf(",") + 1);
 }
 
-/** Transcrit une vidéo, tranche par tranche. `key` distingue la source (fichier ou capture). */
+/** Transcrit une vidéo, tranche par tranche. `key` distingue la source dans le cache. */
 export async function transcribeFile(
   projectId: string,
   key: string,
@@ -243,7 +243,7 @@ export async function analyzeYouTube(project: Project, duration: number, progres
   }
   await insertClips(project.id, clips);
   progress("Terminé", 1);
-  return "Temps estimés depuis la vidéo : ils seront calés sur les mots dès que le fichier ou la capture sera disponible.";
+  return "Temps estimés depuis la vidéo : ils seront calés sur les mots dès que le fichier sera déposé.";
 }
 
 /** Fichier déposé après une analyse par lien : transcription puis recalage des coupes. */

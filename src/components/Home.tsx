@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { run } from "@/engine/client";
 import { requestStart } from "@/lib/autostart";
-import { captureSupported, closeShare, openShare } from "@/lib/capture";
-import { CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
+import { CAPTION_SIZE, CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type CaptionStyle, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
 import { check, deleteProject, STORAGE_LIMIT, storageUsed, type Project } from "@/lib/data";
 import { removeSources, saveSource } from "@/lib/opfs";
 import { browserClient } from "@/lib/supabase/client";
@@ -16,9 +15,17 @@ import { button, card, ErrorBox, field, megabytes, primary, toFailure, type Fail
 export const MODES: [FrameMode, string][] = [
   ["face", "Suivi du visage"],
   ["split", "Deux personnes"],
-  ["gaming", "Gaming (facecam 35 / jeu 65)"],
+  ["gaming", "Gaming (visage en haut, jeu en bas)"],
   ["center", "Centre"],
   ["blur", "Fond flou"],
+];
+
+export const CAPTION_STYLES: [CaptionStyle, string][] = [
+  ["hormozi", "Hormozi Bold"],
+  ["neon", "Neon Cyber"],
+  ["minimal", "Minimal Clean"],
+  ["karaoke", "Karaoke Box"],
+  ["none", "Sans sous-titres"],
 ];
 
 export default function Home({ projects }: { projects: Project[] }) {
@@ -30,6 +37,8 @@ export default function Home({ projects }: { projects: Project[] }) {
   const [language, setLanguage] = useState("auto");
   const [content, setContent] = useState<ContentKind>("youtube");
   const [mode, setMode] = useState<FrameMode>("face");
+  const [style, setStyle] = useState<CaptionStyle>("hormozi");
+  const [size, setSize] = useState(1);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [used, setUsed] = useState<number | null>(null);
@@ -51,12 +60,10 @@ export default function Home({ projects }: { projects: Project[] }) {
     }
     setBusy(true);
     try {
-      // En premier : le navigateur n'autorise le partage que dans la foulée du clic.
-      if (videoId && captureSupported()) await openShare();
       const info = file ? await run("probe", { file }) : null;
       const length = clipLength({ minClip, maxClip });
       // count 0 : l'IA garde tous les bons extraits.
-      const options: ProjectOptions = { count: 0, language, content, mode, minClip: length.min, maxClip: length.max };
+      const options: ProjectOptions = { count: 0, language, content, mode, minClip: length.min, maxClip: length.max, style, size };
       const row = check(
         "Création du projet",
         await browserClient()
@@ -76,7 +83,6 @@ export default function Home({ projects }: { projects: Project[] }) {
       requestStart(row.id);
       router.push(`/projects/${row.id}`);
     } catch (error) {
-      closeShare();
       setFailure(toFailure("Import", error));
       setBusy(false);
     }
@@ -147,7 +153,11 @@ export default function Home({ projects }: { projects: Project[] }) {
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Contenu
-            <select className={field} value={content} onChange={(e) => setContent(e.target.value as ContentKind)}>
+            <select className={field} value={content} onChange={(e) => {
+              const next = e.target.value as ContentKind;
+              setContent(next);
+              setMode(next === "gaming" ? "gaming" : "face");
+            }}>
               <option value="youtube">Vidéo / podcast</option>
               <option value="gaming">Gaming</option>
             </select>
@@ -162,6 +172,20 @@ export default function Home({ projects }: { projects: Project[] }) {
               ))}
             </select>
           </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Sous-titres
+            <select className={field} value={style} onChange={(e) => setStyle(e.target.value as CaptionStyle)}>
+              {CAPTION_STYLES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Taille des sous-titres ({Math.round(size * 100)} %)
+            <input className="h-10 accent-yellow-400" type="range" {...CAPTION_SIZE} value={size} disabled={style === "none"} onChange={(e) => setSize(Number(e.target.value))} />
+          </label>
         </div>
         <ErrorBox failure={failure} />
         <button className={primary} disabled={busy}>
@@ -169,9 +193,8 @@ export default function Home({ projects }: { projects: Project[] }) {
         </button>
         {videoId && (
           <p className="text-sm text-zinc-400">
-            Autorise le partage de <strong>cet onglet avec le son</strong>. Après l&apos;analyse, la vidéo est lue clip par clip pour
-            l&apos;enregistrer : laisse l&apos;onglet au premier plan, fenêtre agrandie. Avec le fichier vidéo, rien de tout ça et une
-            meilleure netteté.
+            Un lien donne l&apos;analyse et un aperçu des passages. Pour les MP4, il faudra déposer le fichier de la vidéo : YouTube ne le
+            fournit pas à l&apos;application.
           </p>
         )}
         <p className="text-xs text-zinc-500">Utilise uniquement des contenus qui sont à toi ou que tu es autorisé à réutiliser.</p>

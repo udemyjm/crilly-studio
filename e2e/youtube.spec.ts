@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 // Faux lecteur YouTube : une animation et un son, avec la même interface que l'IFrame API.
@@ -17,11 +19,9 @@ window.YT = { Player: class {
       g.fillStyle = "#246"; g.fillRect(0, 0, 640, 360);
       g.fillStyle = "#fd0"; g.fillRect((this.time * 40) % 600, 160, 40, 40);
     }, 33);
-    const audio = new AudioContext(); const tone = audio.createOscillator(); const gain = audio.createGain();
-    gain.gain.value = 0.1; tone.connect(gain).connect(audio.destination); tone.start();
     setTimeout(() => options.events.onReady(), 50);
   }
-  getDuration() { return 850; }
+  getDuration() { return 70; }
   getCurrentTime() { return this.time; }
   seekTo(t) { this.time = t; }
   playVideo() { this.state = 1; }
@@ -34,11 +34,22 @@ window.YT = { Player: class {
 window.onYouTubeIframeAPIReady();
 `;
 
-test.use({
-  launchOptions: { args: ["--auto-accept-this-tab-capture", "--autoplay-policy=no-user-gesture-required"] },
+const dir = "test-results/fixtures";
+const video = `${dir}/youtube-source.mp4`;
+
+test.beforeAll(() => {
+  mkdirSync(dir, { recursive: true });
+  const audio = "sine=frequency=330:duration=70,volume='if(lt(mod(t,5),4),0.15,0)':eval=frame";
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=70", "-f", "lavfi", "-i", audio, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", video]);
 });
 
-test("lien YouTube : un clic, puis tous les clips enregistrés et prêts à télécharger", async ({ page }) => {
+test("lien YouTube : aperçu sans capture d'écran, puis MP4 dès que le fichier est déposé", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Aucune demande de partage d'écran ne doit partir.
+    navigator.mediaDevices.getDisplayMedia = () => {
+      throw new Error("capture interdite");
+    };
+  });
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_API }));
   await page.route("https://www.youtube.com/embed/**", (route) => route.fulfill({ contentType: "text/html", body: "<p>video</p>" }));
   await page.goto("/");
@@ -50,12 +61,18 @@ test("lien YouTube : un clic, puis tous les clips enregistrés et prêts à tél
   // Lien vérifié : la vidéo s'affiche avant de lancer.
   await expect(page.locator('iframe[title="Aperçu de la vidéo"]')).toBeVisible();
   await page.getByLabel("Durée minimale (s)").fill("10");
-  await page.getByLabel("Durée maximale (s)").fill("15");
+  await page.getByLabel("Durée maximale (s)").fill("30");
   await page.getByRole("button", { name: "Générer les clips" }).click();
 
-  await expect(page.getByRole("button", { name: "Tout télécharger (2)" })).toBeVisible({ timeout: 200_000 });
-  await expect(page.getByText("15 s · prêt", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Pour obtenir les MP4")).toBeVisible({ timeout: 60_000 });
   expect(await page.evaluate(() => (window as unknown as { __captionsOff: number }).__captionsOff)).toBeGreaterThan(0);
+
+  await page.locator('input[type="file"]').setInputFiles(video);
+  await expect(page.getByRole("status")).toBeVisible();
+  const all = page.getByRole("button", { name: /Tout télécharger/ });
+  await expect(all).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByRole("status")).toBeHidden({ timeout: 200_000 });
+  await expect(page.getByRole("button", { name: /Continuer la génération/ })).toBeHidden();
   await expect(page.locator("canvas[width='1080']")).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: "test-results/youtube.png" });
   const download = page.waitForEvent("download");
@@ -64,5 +81,5 @@ test("lien YouTube : un clic, puis tous les clips enregistrés et prêts à tél
 
   // Au rechargement, les clips sont toujours prêts.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Tout télécharger (2)" })).toBeVisible({ timeout: 60_000 });
+  await expect(all).toBeVisible({ timeout: 60_000 });
 });

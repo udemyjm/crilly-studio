@@ -8,7 +8,7 @@ Plan : doc Projet `claude/roadmap-v2.md`. État : doc Projet `claude/crilly-memo
 - `src/components/` interface (studio : `Studio`, `Editor`, `Preview`)
 - `src/engine/` worker navigateur : audio, visages (YuNet), analyse, dessin, rendu. `draw.ts` sert à l'aperçu et à l'export
 - `src/lib/core/` logique pure testée (sélection, montage, cadrage, sous-titres, loudness)
-- `src/lib/` pipeline reprenable (`pipeline.ts`, table `jobs`), données, capture YouTube
+- `src/lib/` pipeline reprenable (`pipeline.ts`, table `jobs`), données, lecteur YouTube (aperçu seul : aucune capture d'écran)
 - `src/server/` appels Gemini, prompts, schémas
 - `src/proxy.ts` session et pages protégées (règle dans `src/lib/routes.ts`)
 - `supabase/migrations/` schéma et RLS ; `supabase/tests/` test RLS sur Postgres nu
