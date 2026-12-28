@@ -352,6 +352,7 @@ export default function Studio({ project }: { project: Project }) {
                 ready={fresh(clip)}
                 onChange={(patch) => update(clip, patch)}
                 onDownload={() => downloadClip(clip)}
+                onFile={addFile}
                 onDeleted={reload}
               />
             </div>
