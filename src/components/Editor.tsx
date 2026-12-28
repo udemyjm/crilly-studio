@@ -7,7 +7,7 @@ import { buildSrt } from "@/lib/core/captions";
 import { outputDuration } from "@/lib/core/timeline";
 import type { CaptionPosition, CaptionStyle, ClipSettings, FrameMode } from "@/lib/core/types";
 import { clipRange, framingFor, timeline, type ClipSource } from "@/lib/compose";
-import { deleteRender, downloadUrl, type ClipRow, type RenderRow } from "@/lib/data";
+import { deleteRender, type ClipRow, type RenderRow } from "@/lib/data";
 import FacecamPicker from "./FacecamPicker";
 import { MODES } from "./Home";
 import Preview from "./Preview";
@@ -32,15 +32,19 @@ const POSITIONS: [CaptionPosition, string][] = [
 type Props = {
   clip: ClipRow;
   source: ClipSource | null;
+  /** Faux quand l'aperçu est affiché ailleurs (lecteur YouTube). */
+  preview: boolean;
   settings: ClipSettings;
   render: RenderRow | null;
   busy: boolean;
+  /** Un MP4 à jour est déjà prêt sur ce PC. */
+  ready: boolean;
   onChange: (patch: { start_s?: number; end_s?: number; settings?: ClipSettings }) => void;
-  onGenerate: () => void;
+  onDownload: () => void;
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, settings, render, busy, onChange, onGenerate, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, settings, render, busy, ready, onChange, onDownload, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -110,11 +114,10 @@ export default function Editor({ clip, source, settings, render, busy, onChange,
     URL.revokeObjectURL(link.href);
   }
 
-  async function stored(action: "download" | "delete") {
+  async function stored() {
     if (!render) return;
     try {
-      if (action === "download") window.location.assign(await downloadUrl(render.storage_path, "clip.mp4"));
-      else if (confirm("Supprimer le MP4 enregistré en ligne ?")) {
+      if (confirm("Supprimer le MP4 enregistré en ligne ?")) {
         await deleteRender(render);
         onDeleted();
       }
@@ -124,13 +127,13 @@ export default function Editor({ clip, source, settings, render, busy, onChange,
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
-      <div>
+    <div className={preview ? "grid gap-6 xl:grid-cols-[320px_1fr]" : "grid gap-6"}>
+      <div className={preview ? "" : "hidden"}>
         {source && edit && scene ? (
           <Preview file={source.file} segments={edit.segments} scene={scene} />
         ) : (
           <div className="flex aspect-[9/16] w-full max-w-[320px] items-center justify-center rounded-xl bg-zinc-900 p-4 text-center text-sm text-zinc-500">
-            {source ? "Analyse du cadrage…" : "Aperçu disponible avec le fichier ou la capture."}
+            {source ? "Analyse du cadrage…" : "Aperçu disponible avec le fichier."}
           </div>
         )}
         {analysing !== null && <div className="mt-2 max-w-[320px]"><ProgressBar label="Cadrage" value={analysing} /></div>}
@@ -230,15 +233,16 @@ export default function Editor({ clip, source, settings, render, busy, onChange,
         )}
 
         <section className={`${card} flex flex-wrap items-center gap-3`}>
-          <button className={primary} disabled={busy || !source} onClick={onGenerate}>Générer le MP4</button>
+          <button className={primary} disabled={busy || (!ready && !source)} onClick={onDownload}>
+            {ready ? "Télécharger le MP4" : "Mettre à jour et télécharger"}
+          </button>
           <button className={button} disabled={!edit} onClick={srt}>Télécharger le .srt</button>
           <button className={button} onClick={() => navigator.clipboard.writeText(description).then(() => setCopied(true))}>
             {copied ? "Copié" : "Copier accroche et description"}
           </button>
           {render && (
             <>
-              <button className={button} onClick={() => stored("download")}>Télécharger ({megabytes(Number(render.size_bytes))})</button>
-              <button className={button} onClick={() => stored("delete")}>Supprimer le MP4</button>
+              <button className={button} onClick={stored}>Supprimer la copie en ligne ({megabytes(Number(render.size_bytes))})</button>
             </>
           )}
         </section>

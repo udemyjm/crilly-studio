@@ -7,8 +7,10 @@ import {
   CanvasSource,
   canEncodeAudio,
   canEncodeVideo,
+  type InputVideoTrack,
   Mp4OutputFormat,
   Output,
+  VideoSampleSink,
 } from "mediabunny";
 import { normalizeLoudness } from "@/lib/core/loudness";
 import { outputDuration, toSourceTime } from "@/lib/core/timeline";
@@ -23,6 +25,23 @@ const AUDIO_BITRATE = 192_000;
 
 export function videoBitrate(duration: number): number {
   return Math.round(Math.min(10_000_000, (TARGET_BYTES * 8) / duration - AUDIO_BITRATE));
+}
+
+/** Images décodées, dans l'ordre demandé. Sans rotation à appliquer, on évite une copie intermédiaire. */
+async function* decodedFrames(video: InputVideoTrack, times: number[], rotated: boolean) {
+  if (rotated) {
+    for await (const frame of new CanvasSink(video, { poolSize: 2 }).canvasesAtTimestamps(times)) yield frame?.canvas ?? null;
+    return;
+  }
+  for await (const sample of new VideoSampleSink(video).samplesAtTimestamps(times)) {
+    if (!sample) {
+      yield null;
+      continue;
+    }
+    // L'image doit être dessinée tout de suite : elle n'est valable que jusqu'à la suite.
+    yield sample.toCanvasImageSource();
+    sample.close();
+  }
 }
 
 export async function renderClip(input: RenderInput, signal: AbortSignal, progress: (v: number) => void): Promise<RenderResult> {
@@ -82,17 +101,17 @@ export async function renderClip(input: RenderInput, signal: AbortSignal, progre
 
     const total = Math.floor(duration * FPS);
     const times = Array.from({ length: total }, (_, i) => toSourceTime(input.segments, i / FPS));
-    const sink = new CanvasSink(video, { poolSize: 2 });
+    const frames = decodedFrames(video, times, (await video.getRotation()) !== 0);
     const groups = prepareCaptions(input.words, input.style);
     const scene = { ...input };
     let index = 0;
-    for await (const frame of sink.canvasesAtTimestamps(times)) {
+    for await (const image of frames) {
       throwIfAborted(signal);
       const t = index / FPS;
-      if (frame) drawFrame(context, frame.canvas, width, height, scene, groups, t, times[index]!);
+      if (image) drawFrame(context, image, width, height, scene, groups, t, times[index]!);
       await videoSource.add(t, 1 / FPS);
       index++;
-      if (index % 10 === 0) progress(0.05 + (0.93 * index) / total);
+      if (index % 5 === 0) progress(0.05 + (0.93 * index) / total);
     }
     await output.finalize();
   } catch (error) {

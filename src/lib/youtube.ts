@@ -6,6 +6,8 @@ export type YouTubePlayer = {
   pauseVideo(): void;
   getPlayerState(): number;
   setPlaybackQuality?(quality: string): void;
+  unloadModule?(module: string): void;
+  setOption?(module: string, option: string, value: unknown): void;
   destroy(): void;
 };
 
@@ -41,6 +43,18 @@ function loadApi(): Promise<Api> {
   return api;
 }
 
+/** Coupe les sous-titres de YouTube (ceux incrustés dans l'image de la vidéo ne peuvent pas l'être). */
+export function hideCaptions(player: YouTubePlayer) {
+  try {
+    for (const name of ["captions", "cc"]) {
+      player.setOption?.(name, "track", {});
+      player.unloadModule?.(name);
+    }
+  } catch {
+    // Module absent : rien à couper.
+  }
+}
+
 export async function createPlayer(element: HTMLElement, videoId: string): Promise<YouTubePlayer> {
   const YT = await loadApi();
   const mount = document.createElement("div");
@@ -50,9 +64,15 @@ export async function createPlayer(element: HTMLElement, videoId: string): Promi
       videoId,
       width: "100%",
       height: "100%",
-      playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
+      playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1, origin: location.origin },
       events: {
-        onReady: () => resolve(player),
+        onReady: () => {
+          hideCaptions(player);
+          resolve(player);
+        },
+        // Le module de sous-titres se charge au lancement de la lecture : on le recoupe à chaque fois.
+        onStateChange: () => hideCaptions(player),
+        onApiChange: () => hideCaptions(player),
         onError: () => reject(new Error("YouTube refuse la lecture de cette vidéo hors de son site.")),
       },
     });

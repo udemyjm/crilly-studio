@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { StepError } from "@/lib/api";
 
 export const button = "rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:border-zinc-400 disabled:opacity-40";
@@ -31,15 +31,24 @@ export function ErrorBox({ failure, children }: { failure: Failure | null; child
 }
 
 export function ProgressBar({ label, value, onCancel }: { label: string; value: number; onCancel?: () => void }) {
+  // Certaines étapes sont une seule longue requête : le temps écoulé montre que ça travaille.
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div className="flex items-center gap-3 text-sm" role="status">
       <div className="min-w-0 flex-1">
         <div className="flex justify-between text-zinc-300">
           <span>{label}</span>
-          <span>{Math.round(value * 100)} %</span>
+          <span className="tabular-nums">
+            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")} · {Math.round(value * 100)} %
+          </span>
         </div>
         <div className="mt-1 h-2 overflow-hidden rounded bg-zinc-800">
-          <div className="h-full bg-yellow-400 transition-[width]" style={{ width: `${value * 100}%` }} />
+          <div className="h-full bg-yellow-400 transition-[width] duration-500" style={{ width: `${value * 100}%` }} />
         </div>
       </div>
       {onCancel && (

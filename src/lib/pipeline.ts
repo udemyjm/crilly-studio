@@ -2,9 +2,10 @@
 import { run } from "@/engine/client";
 import type { RateReply, ScoutReply, TranscribeReply } from "./api";
 import { post, StepError } from "./api";
-import { formatTranscript, fitToWords, overlap, selectClips, weightedScore } from "./core/selection";
+import { AUTO_MAX, formatTranscript, fitToWords, keepBest, overlap, selectClips, weightedScore } from "./core/selection";
+import { mapLimit } from "./core/parallel";
 import { loudSeconds, speechRate } from "./core/signals";
-import { MAX_CLIP, type Candidate, type ProjectOptions, type Word } from "./core/types";
+import { clipLength, type Candidate, type ProjectOptions, type Word } from "./core/types";
 import { cachedStep, check, loadTranscript, userId, type Project } from "./data";
 import { browserClient } from "./supabase/client";
 
@@ -13,6 +14,11 @@ export type Progress = (label: string, value: number) => void;
 const MARGIN = 6;
 const BATCH = 4;
 const WINDOW = 900;
+/** Requêtes Gemini simultanées : au-delà, le quota gratuit par minute répond 429. */
+const PARALLEL = 3;
+
+/** Une étape occupe une portion de la barre, pour qu'elle n'avance que dans un sens. */
+const span = (progress: Progress, from: number, to: number): Progress => (label, value) => progress(label, from + (to - from) * value);
 
 async function base64(blob: Blob): Promise<string> {
   const url = await new Promise<string>((resolve, reject) => {
@@ -35,19 +41,25 @@ export async function transcribeFile(
 ): Promise<{ words: Word[]; levels: number[]; approximate: boolean; model: string }> {
   return cachedStep(projectId, `${key}:transcript`, async () => {
     progress("Lecture de l'audio", 0);
-    const { chunks, levels } = await run("audio", { file }, { signal, progress: (v) => progress("Lecture de l'audio", v) });
+    const { chunks, levels } = await run("audio", { file }, { signal, progress: (v) => progress("Lecture de l'audio", 0.2 * v) });
     const uid = await userId();
     const words: Word[] = [];
     let approximate = false;
     let model = "";
-    for (const [i, chunk] of chunks.entries()) {
-      progress("Transcription", i / chunks.length);
+    let done = 0;
+    progress("Transcription", 0.2);
+    const parts = await mapLimit(chunks, PARALLEL, async (chunk, i) => {
       const part = await cachedStep(projectId, `${key}:chunk:${i}`, async () => {
         const path = `${uid}/${projectId}/${key}-${i}.ogg`;
         const upload = await browserClient().storage.from("audio").upload(path, chunk.blob, { contentType: "audio/ogg", upsert: true });
         check("Envoi de l'audio", upload);
         return post<TranscribeReply>("/api/transcribe", { path, language }, signal);
       });
+      progress("Transcription", 0.2 + (0.8 * ++done) / chunks.length);
+      return part;
+    });
+    parts.forEach((part, i) => {
+      const chunk = chunks[i]!;
       approximate ||= part.approximate;
       model = part.model;
       for (const w of part.words) {
@@ -58,7 +70,7 @@ export async function transcribeFile(
           end: Math.round((Math.min(w.end, chunk.duration) + chunk.offset) * 1000) / 1000,
         });
       }
-    }
+    });
     words.sort((a, b) => a.start - b.start);
     if (!words.length) {
       throw new StepError({ step: "Transcription", cause: "Aucune parole détectée.", action: "Choisis une vidéo parlée." });
@@ -109,13 +121,16 @@ async function rate(
   progress: Progress,
   signal: AbortSignal,
 ): Promise<Candidate[]> {
-  const rated: Candidate[] = [];
-  for (let at = 0; at < candidates.length; at += BATCH) {
-    progress("Écoute et notation", at / candidates.length);
-    const batch = candidates.slice(at, at + BATCH);
-    const reply = await cachedStep(projectId, `rate:${at}`, async () => {
+  const length = clipLength(options);
+  // Des extraits longs pèsent plus lourd : moins par requête pour rester sous la limite de Vercel.
+  const size = length.max > 90 ? 2 : BATCH;
+  const starts = Array.from({ length: Math.ceil(candidates.length / size) }, (_, i) => i * size);
+  let done = 0;
+  progress("Écoute et notation", 0);
+  const replies = await mapLimit(starts, PARALLEL, async (at) => {
+    const reply = await cachedStep(projectId, `rate:${size}:${at}`, async () => {
       const payload = [];
-      for (const [i, c] of batch.entries()) {
+      for (const [i, c] of candidates.slice(at, at + size).entries()) {
         const from = Math.max(0, c.start - MARGIN);
         const times = Array.from({ length: 6 }, (_, k) => c.start + 0.5 + (k * (c.end - c.start - 1)) / 5);
         const excerpt = await run("excerpt", { file, start: from, end: c.end + MARGIN, times }, { signal });
@@ -130,8 +145,13 @@ async function rate(
           frames: await Promise.all(excerpt.frames.map(base64)),
         });
       }
-      return post<RateReply>("/api/rate", { content: options.content, candidates: payload }, signal);
+      return post<RateReply>("/api/rate", { content: options.content, length, candidates: payload }, signal);
     });
+    progress("Écoute et notation", Math.min(1, (++done * size) / candidates.length));
+    return reply;
+  });
+  const rated: Candidate[] = [];
+  for (const reply of replies) {
     for (const r of reply.ratings) {
       const original = candidates[r.candidate - 1];
       if (!original) continue;
@@ -152,20 +172,24 @@ async function rate(
 
 export async function analyzeFile(project: Project, file: Blob, progress: Progress, signal: AbortSignal): Promise<string> {
   const options = project.options as unknown as ProjectOptions;
-  const transcript = await transcribeFile(project.id, "source", file, options.language, progress, signal);
+  const transcript = await transcribeFile(project.id, "source", file, options.language, span(progress, 0, 0.5), signal);
   await saveTranscript(project.id, options.language, transcript);
   const { words, levels } = transcript;
 
-  progress("Repérage des moments", 0.3);
-  const wanted = Math.min(24, options.count * 3);
+  progress("Repérage des moments", 0.55);
+  const length = clipLength(options);
+  // Sans nombre imposé, on examine d'autant plus d'extraits que la vidéo est longue.
+  const room = Math.ceil((words[words.length - 1]!.end - words[0]!.start) / (length.min + length.max));
+  const wanted = Math.min(24, options.count ? options.count * 3 : Math.max(4, room));
+  const limit = options.count || AUTO_MAX;
   const scout = await cachedStep(project.id, "scout", () =>
     post<ScoutReply>(
       "/api/scout",
-      { content: options.content, count: wanted, transcript: formatTranscript(words, loudSeconds(levels)) },
+      { content: options.content, length, count: wanted, transcript: formatTranscript(words, loudSeconds(levels)) },
       signal,
     ),
   );
-  const candidates = selectClips(scout.candidates, words, wanted);
+  const candidates = selectClips(scout.candidates, words, wanted, length);
   if (!candidates.length) {
     throw new StepError({
       step: "Repérage",
@@ -177,16 +201,17 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
   let note = transcript.approximate ? "Transcription de repli : horodatage moins précis. " : "";
   let clips: Candidate[];
   try {
-    const rated = await rate(project.id, file, candidates, words, options, progress, signal);
-    clips = selectClips(rated, words, options.count);
+    const rated = await rate(project.id, file, candidates, words, options, span(progress, 0.65, 0.98), signal);
+    clips = selectClips(rated, words, limit, length);
     // Le modèle peut oublier des candidats : on complète avec ceux de la première passe.
     for (const c of candidates) {
-      if (clips.length >= options.count) break;
+      if (clips.length >= (options.count || 3)) break;
       if (clips.every((k) => overlap(c, k) < 0.35)) clips.push({ ...c, score: Math.min(c.score, 40) });
     }
+    clips = keepBest(clips.sort((a, b) => b.score - a.score), options.count, 60);
   } catch (error) {
     if (signal.aborted) throw error;
-    clips = candidates.slice(0, options.count);
+    clips = keepBest(candidates, options.count, 70);
     note += `Notation à l'écoute impossible, scores issus du texte seul : ${error instanceof Error ? error.message : error}`;
   }
   await insertClips(project.id, clips);
@@ -198,19 +223,21 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
 export async function analyzeYouTube(project: Project, duration: number, progress: Progress, signal: AbortSignal): Promise<string> {
   const options = project.options as unknown as ProjectOptions;
   const windows = Math.max(1, Math.ceil(duration / WINDOW));
-  const perWindow = Math.min(15, Math.max(2, Math.ceil((options.count * 2) / windows)));
-  const found: Candidate[] = [];
-  for (let i = 0; i < windows; i++) {
-    progress("Visionnage de la vidéo", i / windows);
-    const from = i * WINDOW;
+  const perWindow = options.count ? Math.min(15, Math.max(2, Math.ceil((options.count * 2) / windows))) : 8;
+  const length = clipLength(options);
+  const starts = Array.from({ length: windows }, (_, i) => i * WINDOW).filter((from) => Math.floor(duration) - from >= 20);
+  let done = 0;
+  progress("Visionnage de la vidéo", 0);
+  const replies = await mapLimit(starts, PARALLEL, async (from, i) => {
     const to = Math.floor(Math.min(duration, from + WINDOW));
-    if (to - from < 20) break;
     const reply = await cachedStep(project.id, `youtube:${i}`, () =>
-      post<ScoutReply>("/api/youtube", { url: project.source_url, from, to, count: perWindow, content: options.content }, signal),
+      post<ScoutReply>("/api/youtube", { url: project.source_url, from, to, count: perWindow, content: options.content, length }, signal),
     );
-    found.push(...reply.candidates);
-  }
-  const clips = selectClips(found, null, options.count).map((c) => ({ ...c, end: Math.min(c.end, c.start + MAX_CLIP) }));
+    progress("Visionnage de la vidéo", ++done / starts.length);
+    return reply;
+  });
+  const found = selectClips(replies.flatMap((r) => r.candidates), null, options.count || AUTO_MAX, length);
+  const clips = keepBest(found, options.count, 65);
   if (!clips.length) {
     throw new StepError({ step: "Analyse de la vidéo", cause: "Aucun extrait trouvé.", action: "Vérifie que la vidéo est publique." });
   }
@@ -231,6 +258,7 @@ export async function attachFile(project: Project, file: Blob, progress: Progres
     const fitted = fitToWords(
       { start: clip.start_s, end: clip.end_s, score: clip.score ?? 0, title: clip.title, reason: "", description: "" },
       transcript.words,
+      clipLength(options),
     );
     if (fitted) check("Recalage", await db.from("clips").update({ start_s: fitted.start, end_s: fitted.end }).eq("id", clip.id));
   }

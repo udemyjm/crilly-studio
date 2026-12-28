@@ -4,7 +4,7 @@ import type { Framing, RenderInput } from "@/engine/protocol";
 import { silences } from "./core/signals";
 import { keptSegments, outputWords, type Segment } from "./core/timeline";
 import type { ClipSettings, Word } from "./core/types";
-import { cachedStep, saveRender, type ClipRow } from "./data";
+import { cachedStep, type ClipRow } from "./data";
 
 /** Vidéo utilisée pour un clip : le fichier complet, ou sa capture décalée de `offset` secondes. */
 export type ClipSource = { file: Blob; key: string; offset: number; words: Word[]; levels: number[]; approximate: boolean };
@@ -28,6 +28,20 @@ export function timeline(source: ClipSource, start: number, end: number, setting
 
 const FRAMING_MARGIN = 3;
 
+type FramingJob = { promise: Promise<Framing>; listeners: Set<(v: number) => void> };
+const inflight = new Map<string, FramingJob>();
+
+/** L'attente s'annule, pas le calcul : il sert aussi à la préparation en arrière-plan. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException("Annulé", "AbortError"));
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject);
+  });
+}
+
 /** Analyse de cadrage, avec une marge pour ajuster les coupes sans tout recalculer. */
 export function framingFor(
   projectId: string,
@@ -40,7 +54,18 @@ export function framingFor(
   const from = Math.max(0, Math.floor((start - FRAMING_MARGIN) / 5) * 5);
   const to = Math.ceil((end + FRAMING_MARGIN) / 5) * 5;
   const key = `framing:${source.key}:${from}:${to}`;
-  return { key, promise: cachedStep(projectId, key, () => run("framing", { file: source.file, start: from, end: to }, { progress, signal })) };
+  const id = `${projectId}:${key}`;
+  let job = inflight.get(id);
+  if (!job) {
+    const listeners = new Set<(v: number) => void>();
+    const promise = cachedStep(projectId, key, () =>
+      run("framing", { file: source.file, start: from, end: to }, { progress: (v) => listeners.forEach((l) => l(v)) }),
+    ).finally(() => inflight.delete(id));
+    job = { promise, listeners };
+    inflight.set(id, job);
+  }
+  if (progress) job.listeners.add(progress);
+  return { key, promise: abortable(job.promise, signal) };
 }
 
 export function renderInput(
@@ -65,7 +90,7 @@ export function renderInput(
   };
 }
 
-/** Génère le MP4 d'un clip et le range dans le stockage. */
+/** Produit le MP4 d'un clip. */
 export async function generateClip(
   source: ClipSource,
   clip: ClipRow,
@@ -77,19 +102,20 @@ export async function generateClip(
     throw new Error("Trace d'abord la zone facecam (mode gaming).");
   }
   const { start, end } = clipRange(clip, source);
-  const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", v), signal).promise;
-  const result = await run("render", renderInput(source, framing, clip, settings), {
+  const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", 0.3 * v), signal).promise;
+  return run("render", renderInput(source, framing, clip, settings), {
     signal,
-    progress: (v) => progress("Encodage", v),
+    progress: (v) => progress("Encodage", 0.3 + 0.7 * v),
   });
-  progress("Enregistrement", 1);
-  let stored = true;
-  let storageError = "";
-  try {
-    await saveRender(clip, result.blob, result.width, result.height, result.duration);
-  } catch (error) {
-    stored = false;
-    storageError = error instanceof Error ? error.message : String(error);
-  }
-  return { ...result, stored, storageError };
 }
+
+const stable = (value: unknown): string =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? `{${Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}:${stable(v)}`)
+        .join(",")}}`
+    : JSON.stringify(value);
+
+/** Change dès qu'un réglage qui modifie la vidéo change. */
+export const signature = (clip: ClipRow, settings: ClipSettings) => stable([clip.start_s, clip.end_s, clip.title, settings]);

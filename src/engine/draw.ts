@@ -158,6 +158,17 @@ function drawHook(context: Context, hook: string) {
   });
 }
 
+let small: OffscreenCanvas | null = null;
+
+/** Fond flou : flouter une miniature puis l'agrandir coûte bien moins cher que flouter en 1080x1920. */
+function drawBlurred(context: Context, image: CanvasImageSource, crop: readonly [number, number, number, number], dst: Rect) {
+  small ??= new OffscreenCanvas(135, 240);
+  const thumb = small.getContext("2d")!;
+  thumb.filter = "blur(4px) brightness(0.55)";
+  thumb.drawImage(image, ...crop, -10, -10, small.width + 20, small.height + 20);
+  context.drawImage(small, dst.x, dst.y, dst.w, dst.h);
+}
+
 /** `t` : temps de sortie ; `sourceTime` : temps correspondant dans la source. */
 export function drawFrame(
   context: Context,
@@ -181,21 +192,9 @@ export function drawFrame(
   context.fillRect(0, 0, OUT_W, OUT_H);
   context.imageSmoothingQuality = "high";
   for (const { src, dst, blur } of layers) {
-    context.save();
-    if (blur) context.filter = "blur(36px) brightness(0.55)";
-    const bleed = blur ? 80 : 0;
-    context.drawImage(
-      image,
-      src.x * sourceWidth,
-      src.y * sourceHeight,
-      src.w * sourceWidth,
-      src.h * sourceHeight,
-      dst.x - bleed,
-      dst.y - bleed,
-      dst.w + bleed * 2,
-      dst.h + bleed * 2,
-    );
-    context.restore();
+    const crop = [src.x * sourceWidth, src.y * sourceHeight, src.w * sourceWidth, src.h * sourceHeight] as const;
+    if (blur) drawBlurred(context, image, crop, dst);
+    else context.drawImage(image, ...crop, dst.x, dst.y, dst.w, dst.h);
   }
 
   if (scene.hook && t < 3) drawHook(context, scene.hook);
