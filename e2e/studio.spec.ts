@@ -35,6 +35,8 @@ test("de l'import au MP4 9:16", async ({ page }) => {
   await page.locator('input[type="file"]').setInputFiles(video);
   // Un seul clic : analyse puis MP4 de chaque clip, sans nombre imposé.
   const started = Date.now();
+  // Taille des sous-titres réglable avant de générer.
+  await page.getByLabel(/Taille des sous-titres/).fill("1.2");
   await page.getByRole("button", { name: "Générer les clips" }).click();
   await expect(page).toHaveURL(/projects\//);
   await expect(page.getByRole("button", { name: "Tout télécharger (2)" })).toBeVisible({ timeout: 180_000 });
@@ -65,6 +67,8 @@ test("de l'import au MP4 9:16", async ({ page }) => {
   const lufs = Number([...report.matchAll(/I:\s+(-[\d.]+) LUFS/g)].pop()![1]);
   console.log(`2 clips analysés et générés en ${elapsed.toFixed(1)} s ; premier : ${duration.toFixed(1)} s, ${lufs} LUFS`);
   expect(Math.abs(lufs + 14)).toBeLessThan(1.5);
+
+  await expect(page.getByLabel(/Taille des sous-titres/)).toHaveValue("1.2");
 
   // Montage par le texte : retirer un mot raccourcit la vidéo.
   const length = () => page.getByText(/Durée finale/).textContent();

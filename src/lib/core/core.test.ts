@@ -82,10 +82,10 @@ describe("signaux", () => {
     expect(loudSeconds(levels)).toEqual([21, 22]);
   });
   it("ferme les tranches sur un silence", () => {
-    expect(shouldCloseChunk(600, [-60, -60, -60, -60])).toBe(false);
-    expect(shouldCloseChunk(1100, [-20, -60, -60, -60])).toBe(false);
-    expect(shouldCloseChunk(1100, [-60, -60, -60, -60])).toBe(true);
-    expect(shouldCloseChunk(1200, [-10])).toBe(true);
+    expect(shouldCloseChunk(300, [-60, -60, -60, -60])).toBe(false);
+    expect(shouldCloseChunk(500, [-20, -60, -60, -60])).toBe(false);
+    expect(shouldCloseChunk(500, [-60, -60, -60, -60])).toBe(true);
+    expect(shouldCloseChunk(600, [-10])).toBe(true);
   });
 });
 

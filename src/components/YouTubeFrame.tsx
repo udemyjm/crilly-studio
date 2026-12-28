@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
+import { HOOK_SECONDS } from "@/lib/core/types";
 import type { ClipRow } from "@/lib/data";
 import type { YouTubePlayer } from "@/lib/youtube";
 
@@ -10,18 +11,17 @@ type Props = {
   ready: boolean;
   /** Null avant l'analyse : le lecteur est alors montré en 16:9. */
   clip: ClipRow | null;
-  /** Le lecteur remplit alors la fenêtre : c'est lui qui est enregistré. */
-  capturing: boolean;
-  /** Faux quand le lecteur est caché ou occupé par une capture. */
+  /** Faux quand le lecteur est caché. */
   active: boolean;
 };
 
 /** Aperçu immédiat d'un clip YouTube : le lecteur recadré en 9:16, en boucle entre début et fin. */
-export default function YouTubeFrame({ box, player, ready, clip, capturing, active }: Props) {
+export default function YouTubeFrame({ box, player, ready, clip, active }: Props) {
   const [playing, setPlaying] = useState(false);
+  const [intro, setIntro] = useState(true);
   const start = clip?.start_s;
   const end = clip?.end_s;
-  const cropped = clip !== null && !capturing;
+  const cropped = clip !== null;
 
   useEffect(() => {
     const current = player.current;
@@ -38,6 +38,7 @@ export default function YouTubeFrame({ box, player, ready, clip, capturing, acti
       const now = current.getCurrentTime();
       const isPlaying = current.getPlayerState() === 1;
       setPlaying(isPlaying);
+      setIntro(now < start + HOOK_SECONDS);
       if (isPlaying && (now >= end || now < start - 1)) current.seekTo(start, true);
     }, 200);
     return () => clearInterval(timer);
@@ -55,25 +56,14 @@ export default function YouTubeFrame({ box, player, ready, clip, capturing, acti
   return (
     <>
       <div className={`relative overflow-hidden rounded-xl bg-black ${cropped ? "aspect-[9/16]" : "aspect-video"}`}>
-        {/* Décalage en `left` : le plein écran de la capture l'annule, contrairement à un `translate`. */}
-        {capturing && <div className="fixed inset-0 z-40 bg-black" />}
-        <div
-          ref={box}
-          className={
-            capturing
-              ? "fixed inset-0 z-50 m-auto h-[min(100vh,56.25vw)] w-[min(100vw,177.78vh)]"
-              : cropped
-                ? "absolute top-0 left-[-108%] aspect-video h-full"
-                : "absolute inset-0"
-          }
-        />
-        {/* Empêche la souris de faire réapparaître le titre et les boutons de YouTube pendant l'enregistrement. */}
-        {capturing && <div className="fixed inset-0 z-[60] cursor-none" />}
+        <div ref={box} className={cropped ? "absolute top-0 left-[-108%] aspect-video h-full" : "absolute inset-0"} />
         {cropped && clip && (
           <button type="button" aria-label={playing ? "Pause" : "Lecture"} onClick={toggle} className="absolute inset-0">
-            <span className="absolute inset-x-4 top-[12%] flex justify-center">
-              <span className="rounded-lg bg-white px-2 py-1 text-sm font-bold text-zinc-950">{clip.title}</span>
-            </span>
+            {intro && (
+              <span className="absolute inset-x-4 top-[12%] flex justify-center">
+                <span className="rounded-lg bg-white px-2 py-1 text-sm font-bold text-zinc-950">{clip.title}</span>
+              </span>
+            )}
           </button>
         )}
       </div>

@@ -4,17 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { run } from "@/engine/client";
 import { takeStart } from "@/lib/autostart";
-import { captureRanges, captureSupported, closeShare, openShare, shareOpen } from "@/lib/capture";
 import {
   check,
   clipSettings,
-  loadCaptures,
   loadOutputs,
   loadTranscript,
   projectOptions,
   saveRender,
   saveStep,
-  type CaptureMeta,
   type ClipRow,
   type Project,
   type RenderRow,
@@ -27,13 +24,9 @@ import { browserClient } from "@/lib/supabase/client";
 import { createPlayer, youtubeId, type YouTubePlayer } from "@/lib/youtube";
 import Editor from "./Editor";
 import YouTubeFrame from "./YouTubeFrame";
-import { button, card, ErrorBox, isAbort, primary, ProgressBar, toFailure, type Failure } from "./ui";
+import { button, card, ErrorBox, isAbort, MiniBar, primary, ProgressBar, toFailure, type Failure } from "./ui";
 
-type Busy = { label: string; value: number } | null;
-type Capture = { source: ClipSource; from: number; to: number };
-
-const covers = (shot: Capture | undefined, clip: ClipRow) =>
-  Boolean(shot && clip.start_s >= shot.from - 0.2 && clip.end_s <= shot.to + 0.2);
+type Busy = { label: string; value: number; clipId?: string } | null;
 const mp4Key = (projectId: string, clipId: string) => `${projectId}-mp4-${clipId}`;
 
 export default function Studio({ project }: { project: Project }) {
@@ -42,10 +35,8 @@ export default function Studio({ project }: { project: Project }) {
   const [clips, setClips] = useState<ClipRow[] | null>(null);
   const [renders, setRenders] = useState<RenderRow[]>([]);
   const [full, setFull] = useState<ClipSource | null>(null);
-  const [captures, setCaptures] = useState<Record<string, Capture>>({});
   /** Signature des MP4 gardés sur ce PC, par clip. */
   const [outputs, setOutputs] = useState<Record<string, string>>({});
-  const [capturing, setCapturing] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
@@ -56,7 +47,7 @@ export default function Studio({ project }: { project: Project }) {
   const player = useRef<YouTubePlayer | null>(null);
   const [playerReady, setPlayerReady] = useState(false);
   // La génération dure plusieurs minutes : elle lit ces copies, toujours à jour.
-  const latest = useRef({ clips: [] as ClipRow[], full: null as ClipSource | null, captures: {} as Record<string, Capture>, outputs: {} as Record<string, string> });
+  const latest = useRef({ clips: [] as ClipRow[], full: null as ClipSource | null, outputs: {} as Record<string, string> });
   /** MP4 que le navigateur n'a pas pu écrire sur le disque. */
   const memory = useRef(new Map<string, Blob>());
 
@@ -78,33 +69,18 @@ export default function Studio({ project }: { project: Project }) {
     const transcript = await loadTranscript(project.id);
     if (!file || !transcript) return;
     const audio = await transcribeFile(project.id, "source", file, options.language, () => {}, new AbortController().signal);
-    const source = { file, key: "source", offset: 0, words: transcript.words, levels: audio.levels, approximate: transcript.approximate };
+    const source = { file, key: "source", words: transcript.words, levels: audio.levels, approximate: transcript.approximate };
     latest.current.full = source;
     setFull(source);
   }, [project.id, options.language]);
 
-  const addCapture = useCallback(
-    async (clipId: string, file: Blob, meta: CaptureMeta, signal: AbortSignal) => {
-      const t = await transcribeFile(project.id, meta.key, file, options.language, () => {}, signal);
-      const source = { file, key: meta.key, offset: meta.offset, words: t.words, levels: t.levels, approximate: t.approximate };
-      latest.current.captures[clipId] = { source, from: meta.offset, to: meta.end };
-      setCaptures({ ...latest.current.captures });
-    },
-    [project.id, options.language],
-  );
-
-  /** Captures et MP4 déjà faits et encore présents sur ce PC. */
+  /** MP4 déjà faits et encore présents sur ce PC. */
   const loadLocal = useCallback(async () => {
     for (const [clipId, value] of await loadOutputs(project.id)) {
       if (await loadSource(mp4Key(project.id, clipId))) latest.current.outputs[clipId] = value;
     }
     setOutputs({ ...latest.current.outputs });
-    if (!videoId) return;
-    for (const [clipId, meta] of await loadCaptures(project.id)) {
-      const file = await loadSource(`${project.id}-${meta.key}`);
-      if (file) await addCapture(clipId, file, meta, new AbortController().signal);
-    }
-  }, [project.id, videoId, addCapture]);
+  }, [project.id]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement initial
@@ -148,21 +124,15 @@ export default function Studio({ project }: { project: Project }) {
     }
   }
 
-  const progress = (label: string, value: number) => setBusy({ label, value });
+  const progress = (label: string, value: number, clipId?: string) => setBusy({ label, value, clipId });
 
-  /** Source du clip : fichier complet, sinon une capture qui couvre ses temps. */
-  const sourceOf = (clip: ClipRow) => {
-    const { full, captures } = latest.current;
-    return full ?? (covers(captures[clip.id], clip) ? captures[clip.id]!.source : null);
-  };
-  const settingsOf = (clip: ClipRow) => clipSettings(clip, options.mode);
+  const settingsOf = (clip: ClipRow) => clipSettings(clip, options);
   const isFresh = (clip: ClipRow) => latest.current.outputs[clip.id] === signature(clip, settingsOf(clip));
 
   async function analyze(signal: AbortSignal) {
     const file = await loadSource(`${project.id}-source`);
     if (file) setNote(await analyzeFile(project, file, progress, signal));
     else if (videoId) {
-      // La note sur les temps estimés ne sert plus : l'enregistrement recale tout sur les mots.
       for (let i = 0; i < 100 && !player.current?.getDuration(); i++) await new Promise((r) => setTimeout(r, 100));
       const duration = player.current?.getDuration();
       if (!duration) throw new Error("Le lecteur YouTube ne donne pas la durée : recharge la page.");
@@ -173,56 +143,21 @@ export default function Studio({ project }: { project: Project }) {
     return list;
   }
 
-  async function capture(list: ClipRow[], signal: AbortSignal) {
-    const wanted = list.filter((c) => !sourceOf(c));
-    if (!wanted.length) return;
-    if (!player.current || !playerBox.current) throw new Error("Lecteur YouTube non prêt.");
-    const transcriptions: Promise<unknown>[] = [];
-    const problems: unknown[] = [];
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && abort.current?.abort();
-    window.addEventListener("keydown", escape);
-    setCapturing(true);
-    try {
-      // Laisser le lecteur prendre toute la fenêtre avant de cadrer la capture.
-      await new Promise((r) => setTimeout(r, 300));
-      await captureRanges(
-        player.current,
-        playerBox.current,
-        wanted.map((c) => ({ start: c.start_s, end: c.end_s })),
-        async (i, shot) => {
-          const clip = wanted[i]!;
-          const meta = { key: `capture-${clip.id}-${Date.now()}`, offset: shot.offset, end: shot.end };
-          await saveSource(`${project.id}-${meta.key}`, shot.blob);
-          await saveStep(project.id, `capture:${clip.id}`, meta);
-          // La transcription tourne pendant que le clip suivant s'enregistre.
-          transcriptions.push(addCapture(clip.id, shot.blob, meta, signal).catch((error) => problems.push(error)));
-        },
-        (i, v) => progress(`Enregistrement ${i + 1}/${wanted.length}`, (i + v) / wanted.length),
-        signal,
-      );
-    } finally {
-      window.removeEventListener("keydown", escape);
-      setCapturing(false);
-      progress("Transcription des clips", 0.95);
-      await Promise.all(transcriptions);
-    }
-    if (problems.length) throw problems[0];
-  }
-
   /** Produit les MP4, les garde sur le PC puis les copie en ligne sans bloquer le suivant. */
   async function render(list: ClipRow[], signal: AbortSignal) {
     const uploads: Promise<unknown>[] = [];
     let offline = "";
     for (const [i, row] of list.entries()) {
       const clip = latest.current.clips.find((c) => c.id === row.id) ?? row;
-      const source = sourceOf(clip);
-      if (!source) continue;
+      const source = latest.current.full;
+      if (!source) break;
       const prefix = list.length > 1 ? `Clip ${i + 1}/${list.length} · ` : "";
-      const step = (label: string, v: number) => progress(prefix + label, (i + v) / list.length);
+      const step = (label: string, v: number) => progress(prefix + label, (i + v) / list.length, clip.id);
       let settings = settingsOf(clip);
       if (settings.mode === "gaming" && !settings.facecam) {
         step("Recherche de la facecam", 0);
         const facecam = await run("facecam", { file: source.file }, { signal });
+        if (!facecam) setNote("Facecam introuvable : cadrage centré. Trace la zone sur le clip pour la replacer en haut.");
         settings = facecam ? { ...settings, facecam } : { ...settings, mode: "center" };
         await update(clip, { settings });
       }
@@ -244,39 +179,16 @@ export default function Studio({ project }: { project: Project }) {
     if (offline) setNote(`Clips prêts sur ce PC, mais pas de copie en ligne : ${offline}`);
   }
 
-  /** Tout d'un coup : analyse, enregistrement si lien YouTube, MP4 de chaque clip. */
-  const generateAll = () =>
+  /** Tout d'un coup : analyse puis, dès que la vidéo est là, le MP4 de chaque clip en arrière-plan. */
+  const start = () =>
     task("Génération", async (signal) => {
-      try {
-        let list = latest.current.clips;
-        if (!list.length) list = await analyze(signal);
-        if (videoId && !latest.current.full && list.some((c) => !isFresh(c) && !sourceOf(c))) {
-          if (!shareOpen()) {
-            setNote("Analyse terminée. Clique sur « Continuer la génération » pour autoriser l'enregistrement.");
-            return;
-          }
-          await capture(list.filter((c) => !isFresh(c)), signal);
-        }
-        await render(list.filter((c) => !isFresh(c)), signal);
-      } finally {
-        closeShare();
-      }
+      let list = latest.current.clips;
+      if (!list.length) list = await analyze(signal);
+      if (latest.current.full) await render(list.filter((c) => !isFresh(c)), signal);
     });
 
-  /** Depuis un clic : le partage d'onglet doit être demandé avant toute autre chose. */
-  async function start() {
-    try {
-      if (videoId && !latest.current.full && captureSupported()) await openShare();
-    } catch (error) {
-      setFailure(toFailure("Partage de l'onglet", error));
-      return;
-    }
-    await generateAll();
-  }
-
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- lancement demandé depuis l'accueil
-    if (loaded && (!videoId || playerReady) && takeStart(project.id)) void generateAll();
+    if (loaded && (!videoId || playerReady) && takeStart(project.id)) void start();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, au premier chargement complet
   }, [loaded, playerReady]);
 
@@ -284,21 +196,21 @@ export default function Studio({ project }: { project: Project }) {
     return memory.current.get(clipId) ?? (await loadSource(mp4Key(project.id, clipId)));
   }
 
-  /** Télécharge le MP4 à jour, en le (re)fabriquant d'abord si le clip a été modifié. */
+  async function save(clip: ClipRow) {
+    const blob = await localBlob(clip.id);
+    if (!blob) throw new Error("MP4 introuvable sur ce PC : relance la génération.");
+    download(blob, clip.title);
+  }
+
+  /** Un MP4 prêt se télécharge même pendant la préparation des autres ; un clip modifié est d'abord refait. */
   const downloadClip = (clip: ClipRow) =>
-    task("Téléchargement", async (signal) => {
-      if (!isFresh(clip)) {
-        if (!sourceOf(clip)) {
-          if (!videoId) throw new Error("Redépose le fichier d'origine pour générer ce clip.");
-          await openShare();
-          await capture([clip], signal);
-        }
-        await render([clip], signal);
-      }
-      const blob = await localBlob(clip.id);
-      if (!blob) throw new Error("MP4 introuvable sur ce PC : relance la génération.");
-      download(blob, clip.title);
-    });
+    isFresh(clip)
+      ? save(clip).catch((error) => setFailure(toFailure("Téléchargement", error)))
+      : task("Téléchargement", async (signal) => {
+          if (!latest.current.full) throw new Error("Dépose le fichier de la vidéo pour générer ce clip.");
+          await render([clip], signal);
+          await save(clip);
+        });
 
   const downloadAll = async (list: ClipRow[]) => {
     for (const clip of list) {
@@ -341,35 +253,36 @@ export default function Studio({ project }: { project: Project }) {
   const byScore = [...(clips ?? [])].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const hasClips = Boolean(clips?.length);
   const needsFile = !full && clips !== null;
-  const hasSource = (c: ClipRow) => Boolean(full) || covers(captures[c.id], c);
   const fresh = (c: ClipRow) => outputs[c.id] === signature(c, settingsOf(c));
   const done = byScore.filter(fresh);
   const pending = byScore.filter((c) => !fresh(c));
-  // Le lecteur YouTube sert d'aperçu tant qu'il n'y a pas de vidéo pour le clip.
-  const showPlayer = Boolean(videoId) && (capturing || !clip || !hasSource(clip));
+  // Sans le fichier, le lecteur YouTube sert d'aperçu.
+  const showPlayer = Boolean(videoId) && (!clip || !full);
+  const cancel = () => abort.current?.abort();
+  const status = busy && hasClips ? <MiniBar label={busy.label} value={busy.value} onCancel={cancel} /> : null;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6">
       <header className="flex flex-wrap items-center gap-3">
-        <Link href="/" className="text-sm text-zinc-400 hover:text-zinc-100" onClick={closeShare}>
+        <Link href="/" className="text-sm text-zinc-400 hover:text-zinc-100">
           ← Projets
         </Link>
         <h1 className="min-w-0 truncate text-xl font-bold">{project.title}</h1>
       </header>
 
       <div className="mt-4 flex flex-col gap-3">
-        {busy && <ProgressBar label={busy.label} value={busy.value} onCancel={() => abort.current?.abort()} />}
+        {busy && !hasClips && <ProgressBar label={busy.label} value={busy.value} onCancel={cancel} />}
         <ErrorBox failure={failure} />
         {note && <p className="text-sm text-zinc-300">{note}</p>}
         {full?.approximate && <p className="text-sm text-amber-300">Horodatage approximatif (modèle de repli) : vérifie les sous-titres.</p>}
       </div>
 
       {needsFile && (
-        <section className={`${card} mt-4 text-sm`}>
+        <section className={`${card} mt-4 text-sm ${hasClips ? "!border-yellow-400" : ""}`}>
           <label className="flex flex-wrap items-center gap-3">
             <span>
               {project.source_type === "youtube"
-                ? "Le plus rapide et le plus net : dépose le fichier d'origine (ex. depuis YouTube Studio), les clips sont générés sans enregistrement."
+                ? "Pour obtenir les MP4, dépose le fichier de cette vidéo (l'original de préférence, plus net que la copie de YouTube Studio). Ils se préparent ensuite tout seuls."
                 : "La vidéo n'est pas sur ce navigateur. Redépose-la :"}
             </span>
             <input type="file" accept="video/*,.mkv" disabled={Boolean(busy)} onChange={(e) => e.target.files?.[0] && addFile(e.target.files[0])} />
@@ -388,7 +301,7 @@ export default function Studio({ project }: { project: Project }) {
       <div className={hasClips ? "mt-6 grid gap-6 lg:grid-cols-[18rem_1fr]" : "mt-4"}>
         {hasClips && (
           <aside className="flex flex-col gap-2">
-            {pending.length > 0 && (
+            {full && pending.length > 0 && (
               <button className={primary} disabled={Boolean(busy) || (Boolean(videoId) && !playerReady)} onClick={start}>
                 Continuer la génération ({pending.length})
               </button>
@@ -405,11 +318,11 @@ export default function Studio({ project }: { project: Project }) {
                   <span className="text-sm font-semibold">{c.title}</span>
                   <span className="mt-1 block text-xs text-zinc-400">{c.reason}</span>
                   <span className="mt-1 block text-xs text-zinc-500">
-                    {Math.round(c.end_s - c.start_s)} s{fresh(c) ? " · prêt" : ""}
+                    {Math.round(c.end_s - c.start_s)} s{fresh(c) ? " · prêt" : busy?.clipId === c.id ? " · en préparation" : ""}
                   </span>
                 </button>
                 {fresh(c) && (
-                  <button className={`${button} mt-2 w-full`} disabled={Boolean(busy)} onClick={() => downloadClip(c)}>
+                  <button className={`${button} mt-2 w-full`} onClick={() => downloadClip(c)}>
                     Télécharger
                   </button>
                 )}
@@ -420,15 +333,9 @@ export default function Studio({ project }: { project: Project }) {
 
         <div className="flex flex-col gap-6 xl:flex-row">
           {videoId && (
-            <div className={!hasClips || capturing ? "w-full max-w-xl" : showPlayer ? "w-full max-w-[320px] shrink-0" : "hidden"}>
-              <YouTubeFrame
-                box={playerBox}
-                player={player}
-                ready={playerReady}
-                clip={hasClips ? clip : null}
-                capturing={capturing}
-                active={showPlayer && !capturing}
-              />
+            <div className={!hasClips ? "w-full max-w-xl" : showPlayer ? "w-full max-w-[320px] shrink-0" : "hidden"}>
+              <YouTubeFrame box={playerBox} player={player} ready={playerReady} clip={hasClips ? clip : null} active={showPlayer} />
+              {showPlayer && status}
             </div>
           )}
           {clip && (
@@ -436,8 +343,9 @@ export default function Studio({ project }: { project: Project }) {
               <Editor
                 key={clip.id}
                 clip={clip}
-                source={full ?? (covers(captures[clip.id], clip) ? captures[clip.id]!.source : null)}
-                preview={!videoId || !showPlayer}
+                source={full}
+                preview={!showPlayer}
+                status={showPlayer ? null : status}
                 settings={settingsOf(clip)}
                 render={renders.find((r) => r.clip_id === clip.id) ?? null}
                 busy={Boolean(busy)}

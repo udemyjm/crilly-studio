@@ -1,27 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { run } from "@/engine/client";
 import type { Scene } from "@/engine/draw";
 import type { Framing } from "@/engine/protocol";
 import { buildSrt } from "@/lib/core/captions";
 import { outputDuration } from "@/lib/core/timeline";
-import type { CaptionPosition, CaptionStyle, ClipSettings, FrameMode } from "@/lib/core/types";
+import { CAPTION_SIZE, type CaptionPosition, type CaptionStyle, type ClipSettings, type FrameMode } from "@/lib/core/types";
 import { clipRange, framingFor, timeline, type ClipSource } from "@/lib/compose";
 import { deleteRender, type ClipRow, type RenderRow } from "@/lib/data";
 import FacecamPicker from "./FacecamPicker";
-import { MODES } from "./Home";
+import { CAPTION_STYLES, MODES } from "./Home";
 import Preview from "./Preview";
 import TranscriptEditor from "./TranscriptEditor";
 import { button, card, clock, ErrorBox, field, isAbort, megabytes, primary, ProgressBar, toFailure, type Failure } from "./ui";
 import Waveform from "./Waveform";
 
-const STYLES: [CaptionStyle, string][] = [
-  ["hormozi", "Hormozi Bold"],
-  ["neon", "Neon Cyber"],
-  ["minimal", "Minimal Clean"],
-  ["karaoke", "Karaoke Box"],
-  ["none", "Aucun"],
-];
 const POSITIONS: [CaptionPosition, string][] = [
   ["auto", "Automatique (évite le visage)"],
   ["top", "Haut"],
@@ -32,6 +26,8 @@ const POSITIONS: [CaptionPosition, string][] = [
 type Props = {
   clip: ClipRow;
   source: ClipSource | null;
+  /** Avancement de la préparation, sous l'aperçu. */
+  status: ReactNode;
   /** Faux quand l'aperçu est affiché ailleurs (lecteur YouTube). */
   preview: boolean;
   settings: ClipSettings;
@@ -44,13 +40,13 @@ type Props = {
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, preview, settings, render, busy, ready, onChange, onDownload, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [copied, setCopied] = useState(false);
   const set = (patch: Partial<ClipSettings>) => onChange({ settings: { ...settings, ...patch } });
-  const range = source ? clipRange(clip, source) : null;
+  const range = source ? clipRange(clip) : null;
   const start = range?.start ?? 0;
   const end = range?.end ?? 0;
 
@@ -71,6 +67,23 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
     return () => controller.abort();
   }, [clip.project_id, source, start, end]);
 
+  const current = useRef(settings);
+  useEffect(() => {
+    current.current = settings;
+  });
+  // Mode gaming : la facecam est repérée toute seule, la zone reste modifiable.
+  const needsFacecam = settings.mode === "gaming" && !settings.facecam;
+  useEffect(() => {
+    if (!source || !needsFacecam) return;
+    const controller = new AbortController();
+    run("facecam", { file: source.file }, { signal: controller.signal }).then(
+      (facecam) => facecam && !controller.signal.aborted && onChange({ settings: { ...current.current, facecam } }),
+      () => {}, // Le sélecteur ci-dessous permet de la tracer à la main.
+    );
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- relancé seulement si la vidéo ou le besoin change
+  }, [source, needsFacecam]);
+
   // Les tableaux d'un réglage changent d'identité à chaque lecture : on compare leur contenu.
   const textKey = JSON.stringify([settings.removed, settings.edits, settings.trimSilences]);
   const edit = useMemo(
@@ -78,7 +91,7 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [source, start, end, textKey],
   );
-  const sceneKey = JSON.stringify([settings.mode, settings.facecam, settings.shots, settings.style, settings.position, settings.hookTitle]);
+  const sceneKey = JSON.stringify([settings.mode, settings.facecam, settings.shots, settings.style, settings.position, settings.size, settings.hookTitle]);
   const scene: Scene | null = useMemo(
     () =>
       framing && edit
@@ -89,6 +102,7 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
             overrides: settings.shots,
             style: settings.style,
             position: settings.position,
+            size: settings.size,
             hook: settings.hookTitle ? clip.title : null,
             words: edit.words,
           }
@@ -98,9 +112,7 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
   );
 
   const setRange = (a: number, b: number) => {
-    const offset = source?.offset ?? 0;
-    // Une capture ne couvre que le clip et sa marge : changer les temps demandera une nouvelle capture.
-    onChange({ start_s: Math.round((a + offset) * 10) / 10, end_s: Math.round((b + offset) * 10) / 10 });
+    onChange({ start_s: Math.round(a * 10) / 10, end_s: Math.round(b * 10) / 10 });
   };
 
   const description = `${clip.title}\n\n${clip.description ?? ""}`.trim();
@@ -136,7 +148,10 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
             {source ? "Analyse du cadrage…" : "Aperçu disponible avec le fichier."}
           </div>
         )}
-        {analysing !== null && <div className="mt-2 max-w-[320px]"><ProgressBar label="Cadrage" value={analysing} /></div>}
+        <div className="max-w-[320px]">
+          {status}
+          {!status && analysing !== null && <div className="mt-2"><ProgressBar label="Cadrage" value={analysing} /></div>}
+        </div>
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
@@ -170,7 +185,7 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
           <label className="flex flex-col gap-1 text-xs text-zinc-400">
             Sous-titres
             <select className={field} value={settings.style} onChange={(e) => set({ style: e.target.value as CaptionStyle })}>
-              {STYLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {CAPTION_STYLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs text-zinc-400">
@@ -178,6 +193,11 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
             <select className={field} value={settings.position} onChange={(e) => set({ position: e.target.value as CaptionPosition })}>
               {POSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-3">
+            Taille des sous-titres ({Math.round(settings.size * 100)} %)
+            <input className="accent-yellow-400" type="range" {...CAPTION_SIZE} value={settings.size} disabled={settings.style === "none"}
+              onChange={(e) => set({ size: Number(e.target.value) })} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={settings.hookTitle} onChange={(e) => set({ hookTitle: e.target.checked })} /> Titre d&apos;accroche
@@ -233,7 +253,7 @@ export default function Editor({ clip, source, preview, settings, render, busy, 
         )}
 
         <section className={`${card} flex flex-wrap items-center gap-3`}>
-          <button className={primary} disabled={busy || (!ready && !source)} onClick={onDownload}>
+          <button className={primary} disabled={!ready && (busy || !source)} onClick={onDownload}>
             {ready ? "Télécharger le MP4" : "Mettre à jour et télécharger"}
           </button>
           <button className={button} disabled={!edit} onClick={srt}>Télécharger le .srt</button>

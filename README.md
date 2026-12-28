@@ -5,15 +5,13 @@ Rien à installer : le cadrage et le rendu se font dans Chrome, Edge ou Brave su
 Uniquement pour tes contenus ou ceux que tu as le droit d'utiliser.
 
 ## Utiliser
-1. Se connecter, puis coller un lien YouTube public (ou déposer un fichier vidéo : plus net, sans enregistrement,
-   seule option pour Twitch et Kick). La vidéo s'affiche pour vérification.
-2. Choisir la durée des clips (10 à 180 s). Le nombre est facultatif : sans lui, seuls les bons extraits sont gardés.
-3. **Générer les clips** : analyse, puis un MP4 par clip.
+1. Se connecter, puis déposer un fichier vidéo ou coller un lien YouTube public.
+2. Choisir la durée des clips (10 à 180 s), le cadrage, le style et la taille des sous-titres. L’IA décide du nombre.
+3. **Générer les clips** : analyse, puis les MP4 se préparent en arrière-plan.
 4. Vérifier, **Télécharger** ou **Tout télécharger**. Un clip modifié est refait avant le téléchargement.
 
-Avec un lien YouTube, le navigateur ne reçoit pas le fichier : après l'analyse, chaque clip est lu et enregistré
-dans l'onglet (autoriser au clic le partage de l'onglet courant avec le son, et le laisser au premier plan).
-Des sous-titres incrustés dans l'image de la vidéo ne peuvent pas être retirés.
+Un lien YouTube suffit pour l'analyse et l'aperçu. Les MP4 demandent le fichier de la vidéo : l'application ne le
+télécharge pas depuis YouTube et n'enregistre pas l'écran.
 
 ## Limites de l'offre gratuite
 - 1 Go de clips en ligne, 50 Mo par fichier ; rien n'est supprimé automatiquement.

@@ -24,6 +24,8 @@ export type ClipSettings = {
   facecam: Rect | null;
   style: CaptionStyle;
   position: CaptionPosition;
+  /** Taille des sous-titres (1 = normale). */
+  size: number;
   hookTitle: boolean;
   trimSilences: boolean;
   /** Indices (dans la transcription) des mots retirés de la vidéo. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: ClipSettings = {
   facecam: null,
   style: "hormozi",
   position: "auto",
+  size: 1,
   hookTitle: true,
   trimSilences: true,
   removed: [],
@@ -53,7 +56,11 @@ export type ProjectOptions = {
   mode: FrameMode;
   minClip?: number;
   maxClip?: number;
+  style?: CaptionStyle;
+  size?: number;
 };
+
+export const CAPTION_SIZE = { min: 0.6, max: 1.4, step: 0.1 };
 
 export const MIN_CLIP = 20;
 export const MAX_CLIP = 65;
@@ -61,6 +68,9 @@ export const CLIP_FLOOR = 10;
 export const CLIP_CEILING = 180;
 
 export type ClipLength = { min: number; max: number };
+
+/** Durée d'affichage du titre d'accroche, dans le MP4 comme dans les aperçus. */
+export const HOOK_SECONDS = 4;
 
 export const DEFAULT_LENGTH: ClipLength = { min: MIN_CLIP, max: MAX_CLIP };
 
