@@ -18,6 +18,8 @@ const WINDOW = 900;
 const PARALLEL = 3;
 
 /** Une étape occupe une portion de la barre, pour qu'elle n'avance que dans un sens. */
+const BUSY = "Gemini saturé : nouvel essai automatique";
+
 const span = (progress: Progress, from: number, to: number): Progress => (label, value) => progress(label, from + (to - from) * value);
 
 async function base64(blob: Blob): Promise<string> {
@@ -53,7 +55,7 @@ export async function transcribeFile(
         const path = `${uid}/${projectId}/${key}-${i}.ogg`;
         const upload = await browserClient().storage.from("audio").upload(path, chunk.blob, { contentType: "audio/ogg", upsert: true });
         check("Envoi de l'audio", upload);
-        return post<TranscribeReply>("/api/transcribe", { path, language }, signal);
+        return post<TranscribeReply>("/api/transcribe", { path, language }, signal, () => progress(BUSY, 0.2 + (0.8 * done) / chunks.length));
       });
       progress("Transcription", 0.2 + (0.8 * ++done) / chunks.length);
       return part;
@@ -145,7 +147,9 @@ async function rate(
           frames: await Promise.all(excerpt.frames.map(base64)),
         });
       }
-      return post<RateReply>("/api/rate", { content: options.content, length, candidates: payload }, signal);
+      return post<RateReply>("/api/rate", { content: options.content, length, candidates: payload }, signal, () =>
+        progress(BUSY, Math.min(1, (done * size) / candidates.length)),
+      );
     });
     progress("Écoute et notation", Math.min(1, (++done * size) / candidates.length));
     return reply;
@@ -187,6 +191,7 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
       "/api/scout",
       { content: options.content, length, count: wanted, transcript: formatTranscript(words, loudSeconds(levels)) },
       signal,
+      () => progress(BUSY, 0.55),
     ),
   );
   const candidates = selectClips(scout.candidates, words, wanted, length);
@@ -231,7 +236,9 @@ export async function analyzeYouTube(project: Project, duration: number, progres
   const replies = await mapLimit(starts, PARALLEL, async (from, i) => {
     const to = Math.floor(Math.min(duration, from + WINDOW));
     const reply = await cachedStep(project.id, `youtube:${i}`, () =>
-      post<ScoutReply>("/api/youtube", { url: project.source_url, from, to, count: perWindow, content: options.content, length }, signal),
+      post<ScoutReply>("/api/youtube", { url: project.source_url, from, to, count: perWindow, content: options.content, length }, signal, () =>
+        progress(BUSY, done / starts.length),
+      ),
     );
     progress("Visionnage de la vidéo", ++done / starts.length);
     return reply;

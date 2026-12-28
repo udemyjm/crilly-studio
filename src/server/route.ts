@@ -10,14 +10,19 @@ export function explain(step: string, error: unknown): { body: ApiFailure; statu
     return { body: { step: error.step, cause: error.message, action: error.action }, status: error.status };
   }
   const status = statusOf(error);
-  const detail = (error instanceof Error ? error.message : String(error)).slice(0, 400);
+  const busy = [500, 502, 503, 504].includes(status ?? 0);
+  const detail = busy
+    ? `Les serveurs Gemini de Google sont saturés (erreur ${status}).`
+    : (error instanceof Error ? error.message : String(error)).slice(0, 400);
   const action =
     status === 429
       ? "Quota Gemini atteint : attends une minute, ou demain si le quota du jour est épuisé."
       : status === 401 || status === 403
         ? "Vérifie la clé GEMINI_API_KEY dans Vercel."
-        : "Réessaie. Les étapes déjà faites sont conservées.";
-  return { body: { step, cause: detail, action }, status: status && status >= 400 ? status : 500 };
+        : busy
+          ? "Plusieurs essais automatiques ont échoué : relance dans quelques minutes, les étapes déjà faites sont conservées."
+          : "Réessaie. Les étapes déjà faites sont conservées.";
+  return { body: { step, cause: detail, action, retry: busy }, status: status && status >= 400 ? status : 500 };
 }
 
 type Client = NonNullable<Awaited<ReturnType<typeof createClient>>>;
