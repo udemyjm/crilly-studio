@@ -84,4 +84,20 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(byt
 export const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
 export const day = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" });
+  new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+
+/** Origine du projet : lien YouTube (rouge) ou fichier importé. */
+export function SourceIcon({ type }: { type: string }) {
+  const youtube = type === "youtube";
+  const label = youtube ? "Lien YouTube" : "Fichier importé";
+  return (
+    <svg role="img" aria-label={label} viewBox="0 0 24 24" className={`mr-2 inline-block h-4 w-4 shrink-0 align-[-2px] ${youtube ? "text-red-500" : "text-zinc-400"}`}>
+      <title>{label}</title>
+      {youtube ? (
+        <path fill="currentColor" d="M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm7 3.5v7l6-3.500Z" fillRule="evenodd" />
+      ) : (
+        <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" />
+      )}
+    </svg>
+  );
+}

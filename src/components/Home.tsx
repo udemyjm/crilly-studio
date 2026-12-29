@@ -10,7 +10,7 @@ import { check, deleteProject, STORAGE_LIMIT, storageUsed, type Project } from "
 import { removeSources, saveSource } from "@/lib/opfs";
 import { browserClient } from "@/lib/supabase/client";
 import { youtubeId } from "@/lib/youtube";
-import { button, card, ErrorBox, field, day, megabytes, primary, toFailure, type Failure } from "./ui";
+import { button, card, ErrorBox, field, day, megabytes, primary, SourceIcon, toFailure, type Failure } from "./ui";
 
 export const MODES: [FrameMode, string][] = [
   ["face", "Suivi du visage"],
@@ -221,6 +221,7 @@ export default function Home({ projects }: { projects: Project[] }) {
             {projects.map((project) => (
               <li key={project.id} className="flex items-center justify-between gap-3 py-3">
                 <Link href={`/projects/${project.id}`} className="min-w-0 truncate hover:text-yellow-400">
+                  <SourceIcon type={project.source_type} />
                   {project.title}
                   <span className="ml-2 text-xs text-zinc-500">{day(project.created_at)}</span>
                 </Link>

@@ -28,7 +28,7 @@ import { browserClient } from "@/lib/supabase/client";
 import { createPlayer, youtubeId, type YouTubePlayer } from "@/lib/youtube";
 import Editor from "./Editor";
 import YouTubeFrame from "./YouTubeFrame";
-import { button, card, day, ErrorBox, isAbort, MiniBar, primary, ProgressBar, toFailure, type Failure } from "./ui";
+import { button, card, day, ErrorBox, isAbort, MiniBar, primary, ProgressBar, SourceIcon, toFailure, type Failure } from "./ui";
 
 type Busy = { label: string; value: number; clipId?: string } | null;
 const mp4Key = (projectId: string, clipId: string) => `${projectId}-mp4-${clipId}`;
@@ -345,7 +345,9 @@ export default function Studio({ project }: { project: Project }) {
         <Link href="/" className="text-sm text-zinc-400 hover:text-zinc-100">
           ← Projets
         </Link>
-        <h1 className="min-w-0 truncate text-xl font-bold">{title}</h1>
+        <h1 className="min-w-0 truncate text-xl font-bold"><SourceIcon type={project.source_type} />
+          {title}
+        </h1>
         <span className="text-sm text-zinc-500">{day(project.created_at)}</span>
       </header>
 
