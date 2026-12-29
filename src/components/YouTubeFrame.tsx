@@ -41,7 +41,7 @@ export default function YouTubeFrame({ box, player, ready, clip, settings, activ
     return () => {
       cancelled = true;
     };
-  }, [hook, style, position, size, cropped]);
+  }, [hook, style, position, size, cropped, active]);
 
   useEffect(() => {
     const current = player.current;
@@ -79,7 +79,7 @@ export default function YouTubeFrame({ box, player, ready, clip, settings, activ
         <div ref={box} className={cropped ? "absolute top-0 left-[-108%] aspect-video h-full" : "absolute inset-0"} />
         {cropped && clip && (
           <button type="button" aria-label={playing ? "Pause" : "Lecture"} onClick={toggle} className="absolute inset-0">
-            <canvas ref={overlay} width={OUT_W} height={OUT_H} className="h-full w-full" />
+            {active && <canvas ref={overlay} width={OUT_W} height={OUT_H} className="h-full w-full" />}
           </button>
         )}
       </div>
