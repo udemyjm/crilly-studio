@@ -7,7 +7,7 @@ import type { ClipSettings, Word } from "./core/types";
 import { cachedStep, type ClipRow } from "./data";
 
 /** Vidéo du projet et sa transcription. */
-export type ClipSource = { file: Blob; key: string; words: Word[]; levels: number[]; approximate: boolean };
+export type ClipSource = { file: Blob; key: string; words: Word[]; levels: number[]; approximate: boolean; recorded?: boolean };
 
 /** Début et fin du clip, bornés. */
 export function clipRange(clip: { start_s: number; end_s: number }) {

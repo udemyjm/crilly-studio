@@ -40,18 +40,27 @@ type Props = {
   onFile: (file: File) => void;
   /** Null quand l'enregistrement d'écran est impossible (téléphone, autre navigateur). */
   onRecord: (() => void) | null;
+  /** Temps de la vidéo au début de `source` (non nul pour un passage enregistré). */
+  offset: number;
+  /** Sous-titres demandés quand la vidéo n'est pas là. */
+  onSrt: (() => void) | null;
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onFile, onRecord, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onFile, onRecord, offset, onSrt, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [copied, setCopied] = useState(false);
   const set = (patch: Partial<ClipSettings>) => onChange({ settings: { ...settings, ...patch } });
   const range = source ? clipRange(clip) : null;
-  const start = range?.start ?? 0;
-  const end = range?.end ?? 0;
+  const start = range ? Math.max(0, range.start - offset) : 0;
+  const end = range ? range.end - offset : 0;
+  // Passage enregistré : les temps des mots sont estimés, on ne coupe rien dedans.
+  const cut = useMemo(
+    () => (source?.recorded ? { ...settings, trimSilences: false, removed: [], edits: {} } : settings),
+    [source, settings],
+  );
 
   useEffect(() => {
     if (!source) return;
@@ -88,9 +97,9 @@ export default function Editor({ clip, source, preview, status, settings, render
   }, [source, needsFacecam]);
 
   // Les tableaux d'un réglage changent d'identité à chaque lecture : on compare leur contenu.
-  const textKey = JSON.stringify([settings.removed, settings.edits, settings.trimSilences]);
+  const textKey = JSON.stringify([cut.removed, cut.edits, cut.trimSilences]);
   const edit = useMemo(
-    () => (source ? timeline(source, start, end, settings) : null),
+    () => (source ? timeline(source, start, end, cut) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [source, start, end, textKey],
   );
@@ -116,7 +125,7 @@ export default function Editor({ clip, source, preview, status, settings, render
   );
 
   const setRange = (a: number, b: number) => {
-    onChange({ start_s: Math.round(a * 10) / 10, end_s: Math.round(b * 10) / 10 });
+    onChange({ start_s: Math.round((a + offset) * 10) / 10, end_s: Math.round((b + offset) * 10) / 10 });
   };
 
   const description = `${clip.title}\n\n${clip.description ?? ""}`.trim();
@@ -176,7 +185,7 @@ export default function Editor({ clip, source, preview, status, settings, render
               {edit ? `Durée finale ${clock(outputDuration(edit.segments))}` : `Durée ${clock(clip.end_s - clip.start_s)}`}
             </span>
           </div>
-          {source && <div className="mt-3"><Waveform levels={source.levels} start={start} end={end} onChange={setRange} /></div>}
+          {source && !source.recorded && <div className="mt-3"><Waveform levels={source.levels} start={start} end={end} onChange={setRange} /></div>}
         </section>
 
         <section className={`${card} grid gap-3 sm:grid-cols-3`}>
@@ -214,7 +223,7 @@ export default function Editor({ clip, source, preview, status, settings, render
             <input type="checkbox" checked={settings.hookTitle} onChange={(e) => set({ hookTitle: e.target.checked })} /> Titre d&apos;accroche
           </label>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input type="checkbox" checked={settings.trimSilences} onChange={(e) => set({ trimSilences: e.target.checked })} /> Retirer silences et hésitations
+            <input type="checkbox" checked={cut.trimSilences} disabled={source?.recorded} onChange={(e) => set({ trimSilences: e.target.checked })} /> Retirer silences et hésitations
           </label>
           <label className="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-3">
             Qualité d&apos;export
@@ -264,7 +273,7 @@ export default function Editor({ clip, source, preview, status, settings, render
           </details>
         )}
 
-        {source && (
+        {source && !source.recorded && (
           <section className={card}>
             <TranscriptEditor words={source.words} start={start} end={end} settings={settings} onChange={set} />
           </section>
@@ -283,12 +292,12 @@ export default function Editor({ clip, source, preview, status, settings, render
                 onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
             </label>
           )}
-          {!source && !ready && onRecord && (
+          {(!source || source.recorded) && !ready && onRecord && (
             <button className={button} disabled={busy} onClick={onRecord}>
-              Télécharger par enregistrement d&apos;écran
+              {source ? "Réenregistrer" : "Télécharger par enregistrement d'écran"}
             </button>
           )}
-          <button className={button} disabled={!edit} onClick={srt}>Télécharger le .srt</button>
+          <button className={button} disabled={!edit && !onSrt} onClick={edit ? srt : (onSrt ?? undefined)}>Télécharger le .srt</button>
           <button className={button} onClick={() => navigator.clipboard.writeText(description).then(() => setCopied(true))}>
             {copied ? "Copié" : "Copier accroche et description"}
           </button>

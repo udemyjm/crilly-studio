@@ -179,7 +179,13 @@ let small: OffscreenCanvas | null = null;
 
 /** Fond flou : flouter une miniature puis l'agrandir coûte bien moins cher que flouter en 1080x1920. */
 function drawBlurred(context: Context, image: CanvasImageSource, crop: readonly [number, number, number, number], dst: Rect, strength: number) {
-  small ??= new OffscreenCanvas(135, 240);
+  // La miniature rétrécit quand le flou augmente : l'effet se voit même sans filtre (Safari).
+  const width = Math.round(135 * 2 ** (1 - strength));
+  small ??= new OffscreenCanvas(width, 240);
+  if (small.width !== width) {
+    small.width = width;
+    small.height = Math.round((width * 16) / 9);
+  } else small.height = Math.round((width * 16) / 9);
   const thumb = small.getContext("2d")!;
   thumb.filter = `blur(${4 * strength}px) brightness(0.55)`;
   thumb.drawImage(image, ...crop, -30, -30, small.width + 60, small.height + 60);

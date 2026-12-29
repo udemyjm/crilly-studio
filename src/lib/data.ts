@@ -62,6 +62,14 @@ export async function loadOutputs(projectId: string): Promise<Map<string, string
   );
 }
 
+export type Recording = { offset: number; end: number; key: string; words: Word[] };
+
+/** Passages enregistrés depuis le lecteur YouTube, par clip. */
+export async function loadRecordings(projectId: string): Promise<[string, Recording][]> {
+  const rows = check("Clips", await browserClient().from("jobs").select("step, result").eq("project_id", projectId)) ?? [];
+  return rows.filter((r) => r.step.startsWith("record:")).map((r) => [r.step.slice(7), r.result as unknown as Recording]);
+}
+
 /** Résultat d'une étape déjà faite, ou exécution puis mémorisation (reprise après erreur). */
 export async function cachedStep<T>(projectId: string, step: string, run: () => Promise<T>): Promise<T> {
   const db = browserClient();
