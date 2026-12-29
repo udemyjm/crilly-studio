@@ -161,9 +161,33 @@ export type LayoutInput = {
   facecam: Rect | null;
   overrides: Record<string, ShotOverride>;
   sourceRatio: number;
+  /** Visages détectés au fil du temps, pour les suivre dans la facecam et l'écran partagé. */
+  faces?: { t: number; faces: Face[] }[];
 };
 
-export function layoutAt({ t, shots, mode, facecam, overrides, sourceRatio }: LayoutInput): Layer[] {
+/** Centre du visage proche de `area`, moyenné autour de `t` (sans retard). Null s'il n'y en a pas. */
+function track(samples: LayoutInput["faces"], t: number, area: Rect): { x: number; y: number } | null {
+  let x = 0;
+  let y = 0;
+  let total = 0;
+  for (const sample of samples ?? []) {
+    const gap = Math.abs(sample.t - t);
+    if (gap >= 1) continue;
+    const face = sample.faces.find((f) => {
+      const cx = center(f);
+      const cy = f.y + f.h / 2;
+      return cx >= area.x && cx <= area.x + area.w && cy >= area.y && cy <= area.y + area.h;
+    });
+    if (!face) continue;
+    const weightOf = 1 - gap;
+    x += center(face) * weightOf;
+    y += (face.y + face.h / 2) * weightOf;
+    total += weightOf;
+  }
+  return total ? { x: x / total, y: y / total } : null;
+}
+
+export function layoutAt({ t, shots, mode, facecam, overrides, sourceRatio, faces }: LayoutInput): Layer[] {
   const index = shotIndex(shots, t);
   const shot = shots[index];
   const override = overrides[index] ?? {};
@@ -173,8 +197,16 @@ export function layoutAt({ t, shots, mode, facecam, overrides, sourceRatio }: La
   if (wanted === "gaming" && facecam) {
     const cam: Rect = { x: 0, y: 0, w: OUT_W, h: CAM_HEIGHT };
     const game: Rect = { x: 0, y: CAM_HEIGHT, w: OUT_W, h: OUT_H - CAM_HEIGHT };
+    let view = coverWithin(sourceRatio, facecam, cam);
+    const face = track(faces, t, facecam);
+    if (face) {
+      // Léger zoom pour avoir de la marge, sans jamais sortir de la zone facecam.
+      const w = view.w / 1.2;
+      const h = view.h / 1.2;
+      view = { x: clamp(face.x - w / 2, facecam.x, facecam.x + facecam.w - w), y: clamp(face.y - h / 2, facecam.y, facecam.y + facecam.h - h), w, h };
+    }
     return [
-      { src: coverWithin(sourceRatio, facecam, cam), dst: cam },
+      { src: view, dst: cam },
       { src: cover(sourceRatio, game, override.x ?? 0.5), dst: game },
     ];
   }
@@ -193,7 +225,10 @@ export function layoutAt({ t, shots, mode, facecam, overrides, sourceRatio }: La
       const dst: Rect = { x: 0, y: (i * OUT_H) / 2, w: OUT_W, h: OUT_H / 2 };
       const base = cover(sourceRatio, dst);
       const zoom = clamp(base.h / (face.h * 3), 1, 2);
-      return { src: cover(sourceRatio, dst, center(face), face.y + face.h * 0.7, zoom), dst };
+      const now = track(faces, t, { x: center(face) - 0.15, y: face.y - 0.2, w: 0.3, h: face.h + 0.4 });
+      const x = now?.x ?? center(face);
+      const y = now ? now.y + face.h * 0.2 : face.y + face.h * 0.7;
+      return { src: cover(sourceRatio, dst, x, y, zoom), dst };
     });
   }
   return [{ src: cover(sourceRatio, FULL, wanted === "center" ? (override.x ?? 0.5) : x), dst: FULL }];

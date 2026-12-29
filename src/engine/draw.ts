@@ -209,6 +209,7 @@ export function drawFrame(
     mode: scene.mode,
     facecam: scene.facecam,
     overrides: scene.overrides,
+    faces: scene.framing.faces,
     sourceRatio: sourceWidth / sourceHeight,
   });
   context.fillStyle = "#000";

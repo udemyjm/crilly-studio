@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { run } from "@/engine/client";
 import { requestStart } from "@/lib/autostart";
-import { CAPTION_SIZE, CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type CaptionStyle, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
+import { AUTO_LENGTH, CAPTION_SIZE, CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type CaptionStyle, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
 import { check, deleteProject, deleteRender, STORAGE_LIMIT, storageUsed, type Project, type RenderRow } from "@/lib/data";
 import { removeSources, saveSource } from "@/lib/opfs";
 import { browserClient } from "@/lib/supabase/client";
@@ -34,6 +34,7 @@ export default function Home({ projects }: { projects: Project[] }) {
   const [url, setUrl] = useState("");
   const [minClip, setMinClip] = useState(MIN_CLIP);
   const [maxClip, setMaxClip] = useState(MAX_CLIP);
+  const [auto, setAuto] = useState(false);
   const [language, setLanguage] = useState("auto");
   const [content, setContent] = useState<ContentKind>("youtube");
   const [mode, setMode] = useState<FrameMode>("face");
@@ -82,7 +83,7 @@ export default function Home({ projects }: { projects: Project[] }) {
     setBusy(true);
     try {
       const info = file ? await run("probe", { file }) : null;
-      const length = clipLength({ minClip, maxClip });
+      const length = auto ? AUTO_LENGTH : clipLength({ minClip, maxClip });
       // count 0 : l'IA garde tous les bons extraits.
       const options: ProjectOptions = { count: 0, language, content, mode, minClip: length.min, maxClip: length.max, style, size };
       const row = check(
@@ -154,14 +155,17 @@ export default function Home({ projects }: { projects: Project[] }) {
           />
         )}
         {fileUrl && <video src={fileUrl} controls className="aspect-video w-full max-w-xl rounded-lg bg-black" />}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Durée des clips automatique (l&apos;IA choisit, 15 à 90 s)
+        </label>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-sm">
             Durée minimale (s)
-            <input className={field} type="number" min={CLIP_FLOOR} max={CLIP_CEILING - 5} value={minClip || ""} onChange={(e) => setMinClip(Number(e.target.value))} />
+            <input className={field} type="number" min={CLIP_FLOOR} max={CLIP_CEILING - 5} disabled={auto} value={auto ? "" : minClip || ""} onChange={(e) => setMinClip(Number(e.target.value))} />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Durée maximale (s)
-            <input className={field} type="number" min={CLIP_FLOOR + 5} max={CLIP_CEILING} value={maxClip || ""} onChange={(e) => setMaxClip(Number(e.target.value))} />
+            <input className={field} type="number" min={CLIP_FLOOR + 5} max={CLIP_CEILING} disabled={auto} value={auto ? "" : maxClip || ""} onChange={(e) => setMaxClip(Number(e.target.value))} />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Langue

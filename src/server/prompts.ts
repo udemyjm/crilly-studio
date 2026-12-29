@@ -1,5 +1,5 @@
 import "server-only";
-import type { ClipLength, ContentKind } from "@/lib/core/types";
+import { AUTO_LENGTH, type ClipLength, type ContentKind } from "@/lib/core/types";
 
 export const CONTENT: Record<ContentKind, string> = {
   youtube:
@@ -8,7 +8,7 @@ export const CONTENT: Record<ContentKind, string> = {
     "un live ou une VOD gaming. Privilégie : action décisive et la réaction qui va avec, clutch, fail, fou rire, rage, surprise, échange avec le chat. Une bonne réaction vaut mieux qu'une explication.",
 };
 
-const rules = ({ min, max }: ClipLength) => `- chaque extrait dure entre ${min} et ${max} secondes (durée voulue par l'utilisateur, à respecter) ;
+const rules = ({ min, max }: ClipLength) => `- chaque extrait dure entre ${min} et ${max} secondes (${min === AUTO_LENGTH.min && max === AUTO_LENGTH.max ? "choisis pour chaque moment la durée qui le sert le mieux" : "durée voulue par l'utilisateur, à respecter"}) ;
 - la première phrase doit arrêter le défilement : pas de salutations, de transition ni de mise en route ;
 - il se comprend seul et finit sur une chute, un résultat ou une réaction ;
 - les extraits ne se chevauchent pas ;
