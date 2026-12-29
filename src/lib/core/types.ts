@@ -27,6 +27,8 @@ export type ClipSettings = {
   /** Taille des sous-titres (1 = normale). */
   size: number;
   hookTitle: boolean;
+  /** Export en 720x1280, nettement plus rapide à encoder. Absent : 1080x1920. */
+  light?: boolean;
   trimSilences: boolean;
   /** Indices (dans la transcription) des mots retirés de la vidéo. */
   removed: number[];
@@ -70,7 +72,7 @@ export const CLIP_CEILING = 180;
 export type ClipLength = { min: number; max: number };
 
 /** Durée d'affichage du titre d'accroche, dans le MP4 comme dans les aperçus. */
-export const HOOK_SECONDS = 4;
+export const HOOK_SECONDS = 3;
 
 export const DEFAULT_LENGTH: ClipLength = { min: MIN_CLIP, max: MAX_CLIP };
 

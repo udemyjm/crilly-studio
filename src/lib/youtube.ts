@@ -1,5 +1,6 @@
 export type YouTubePlayer = {
   getDuration(): number;
+  getVideoData?(): { title?: string };
   getCurrentTime(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   playVideo(): void;

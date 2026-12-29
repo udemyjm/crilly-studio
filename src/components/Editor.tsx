@@ -206,6 +206,13 @@ export default function Editor({ clip, source, preview, status, settings, render
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" checked={settings.trimSilences} onChange={(e) => set({ trimSilences: e.target.checked })} /> Retirer silences et hésitations
           </label>
+          <label className="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-3">
+            Qualité d&apos;export
+            <select className={field} value={settings.light ? "720" : "1080"} onChange={(e) => set({ light: e.target.value === "720" })}>
+              <option value="1080">1080p (meilleure qualité)</option>
+              <option value="720">720p (encodage plus rapide)</option>
+            </select>
+          </label>
         </section>
 
         {source && settings.mode === "gaming" && (

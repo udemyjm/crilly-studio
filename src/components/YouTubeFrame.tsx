@@ -56,6 +56,17 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
   const data = scan && scan.key === key ? scan.data : null;
   const failed = scan && scan.key === key ? scan.error : undefined;
 
+  // Gemini ne donne pas d'avancement : pourcentage estimé d'après le temps écoulé.
+  const [progress, setProgress] = useState({ key: "", value: 0 });
+  const waiting = Boolean(key) && !data && !failed;
+  useEffect(() => {
+    if (!waiting || !key) return;
+    const since = Date.now();
+    const timer = setInterval(() => setProgress({ key, value: Math.round(95 * (1 - Math.exp(-(Date.now() - since) / 20000))) }), 500);
+    return () => clearInterval(timer);
+  }, [waiting, key]);
+  const percent = progress.key === key ? progress.value : 0;
+
   useEffect(() => {
     const current = player.current;
     if (!ready || !current || !active || start === undefined) return;
@@ -102,8 +113,12 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
 
   // Recadrage : le lecteur 16:9 est 3,16 fois plus large que le cadre 9:16, on le fait glisser.
   const mode = settings?.mode;
-  const face = data?.faces.filter((f) => f.t <= now).at(-1) ?? data?.faces[0];
-  const x = mode === "face" && face ? face.x : 0.5;
+  const next = data?.faces.findIndex((f) => f.t > now) ?? -1;
+  const after = data?.faces[next < 0 ? data.faces.length - 1 : next];
+  const before = next > 0 ? data?.faces[next - 1] : after;
+  // Position interpolée entre deux relevés, sauf changement de personne.
+  const ratio = before && after && after.t > before.t && Math.abs(after.x - before.x) < 0.2 ? (now - before.t) / (after.t - before.t) : 0;
+  const x = mode === "face" && before && after ? before.x + (after.x - before.x) * Math.max(0, Math.min(1, ratio)) : 0.5;
   const left = Math.min(0, Math.max(-216, 50 - x * 316));
   const boxed = mode === "blur";
 
@@ -141,7 +156,7 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
             ? `Sous-titres d'aperçu indisponibles : ${failed}`
             : data
               ? "Aperçu approximatif. « Deux personnes » et « Gaming » ne se voient qu'avec la vidéo ajoutée."
-              : "Mini-analyse de l'extrait en cours…"}
+              : `Mini-analyse de l'extrait en cours… ${percent} %`}
         </p>
       )}
     </>
