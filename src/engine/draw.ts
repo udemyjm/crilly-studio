@@ -160,6 +160,16 @@ function drawHook(context: Context, hook: string) {
   });
 }
 
+const SAMPLE: Word[] = ["Aperçu", "des", "sous-titres"].map((word, i) => ({ word, start: i, end: i + 1 }));
+
+/** Habillage seul (accroche et sous-titres d'exemple), posé sur le lecteur YouTube tant qu'il n'y a pas de fichier. */
+export function drawOverlay(context: Context, scene: Pick<Scene, "style" | "position" | "size" | "hook">) {
+  context.clearRect(0, 0, OUT_W, OUT_H);
+  if (scene.hook) drawHook(context, scene.hook);
+  const group = prepareCaptions(SAMPLE, scene.style)[0];
+  if (group && scene.style !== "none") drawCaption(context, group, scene.style, group.start + 0.5, captionY(scene.position, null), scene.size);
+}
+
 let small: OffscreenCanvas | null = null;
 
 /** Fond flou : flouter une miniature puis l'agrandir coûte bien moins cher que flouter en 1080x1920. */
