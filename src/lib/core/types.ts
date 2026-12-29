@@ -76,6 +76,8 @@ export type ClipLength = { min: number; max: number };
 /** Durée d'affichage du titre d'accroche, dans le MP4 comme dans les aperçus. */
 export const HOOK_SECONDS = 3;
 
+/** « Durée automatique » : plage large, l'IA choisit pour chaque moment. */
+export const AUTO_LENGTH: ClipLength = { min: 15, max: 90 };
 export const DEFAULT_LENGTH: ClipLength = { min: MIN_CLIP, max: MAX_CLIP };
 
 /** Durée demandée, ramenée entre 10 et 180 s avec au moins 5 s d'écart. */

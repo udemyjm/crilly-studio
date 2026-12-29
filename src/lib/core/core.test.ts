@@ -184,3 +184,18 @@ describe("sous-titres", () => {
     expect(buildSrt(words.slice(0, 8))).toContain("00:00:00,000 --> ");
   });
 });
+
+describe("suivi du visage dans la facecam", () => {
+  it("suit le visage sans sortir de la zone", () => {
+    const facecam = { x: 0, y: 0, w: 0.4, h: 0.4 };
+    const at = (x: number) => {
+      const faces = [{ t: 2, faces: [{ x, y: 0.15, w: 0.06, h: 0.1, score: 1 }] }];
+      return layoutAt({ t: 2, shots: [], mode: "gaming", facecam, overrides: {}, sourceRatio: 16 / 9, faces })[0]!.src;
+    };
+    expect(at(0.3).x).toBeGreaterThan(at(0.02).x);
+    for (const src of [at(0.02), at(0.33)]) {
+      expect(src.x).toBeGreaterThanOrEqual(0);
+      expect(src.x + src.w).toBeLessThanOrEqual(0.4 + 1e-9);
+    }
+  });
+});
