@@ -67,6 +67,8 @@ test("lien YouTube : aperçu sans capture d'écran, puis MP4 dès que le fichier
   // Analyse terminée : les passages sont listés, avec la demande du fichier.
   await expect(page.getByText("Passage 0-0").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Pour obtenir les MP4")).toBeVisible();
+  // Sans fichier : la mini-analyse de l'extrait alimente l'aperçu.
+  await expect(page.getByText("Aperçu approximatif")).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => (window as unknown as { __captionsOff: number }).__captionsOff)).toBeGreaterThan(0);
 
   await page.getByLabel("Ajouter la vidéo pour créer les MP4").setInputFiles(video);
