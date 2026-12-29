@@ -37,10 +37,11 @@ type Props = {
   ready: boolean;
   onChange: (patch: { start_s?: number; end_s?: number; settings?: ClipSettings }) => void;
   onDownload: () => void;
+  onFile: (file: File) => void;
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onFile, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -253,9 +254,18 @@ export default function Editor({ clip, source, preview, status, settings, render
         )}
 
         <section className={`${card} flex flex-wrap items-center gap-3`}>
-          <button className={primary} disabled={!ready && (busy || !source)} onClick={onDownload}>
-            {ready ? "Télécharger le MP4" : "Mettre à jour et télécharger"}
-          </button>
+          {source || ready ? (
+            <button className={primary} disabled={!ready && busy} onClick={onDownload}>
+              {ready ? "Télécharger le MP4" : "Mettre à jour et télécharger"}
+            </button>
+          ) : (
+            // Un lien ne donne pas le fichier : le bouton l'ouvre au lieu de rester grisé sans explication.
+            <label className={`${primary} cursor-pointer focus-within:ring-2 ${busy ? "pointer-events-none opacity-40" : ""}`}>
+              Ajouter la vidéo pour créer les MP4
+              <input className="sr-only" type="file" accept="video/*,.mkv" disabled={busy}
+                onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+            </label>
+          )}
           <button className={button} disabled={!edit} onClick={srt}>Télécharger le .srt</button>
           <button className={button} onClick={() => navigator.clipboard.writeText(description).then(() => setCopied(true))}>
             {copied ? "Copié" : "Copier accroche et description"}
