@@ -19,6 +19,8 @@ window.YT = { Player: class {
       g.fillStyle = "#246"; g.fillRect(0, 0, 640, 360);
       g.fillStyle = "#fd0"; g.fillRect((this.time * 40) % 600, 160, 40, 40);
     }, 33);
+    const sound = new AudioContext(); const tone = sound.createOscillator(); const gain = sound.createGain();
+    gain.gain.value = 0.1; tone.connect(gain).connect(sound.destination); tone.start();
     setTimeout(() => options.events.onReady(), 50);
   }
   getDuration() { return 70; }
@@ -33,6 +35,10 @@ window.YT = { Player: class {
 } };
 window.onYouTubeIframeAPIReady();
 `;
+
+test.use({
+  launchOptions: { args: ["--auto-accept-this-tab-capture", "--autoplay-policy=no-user-gesture-required"] },
+});
 
 const dir = "test-results/fixtures";
 const video = `${dir}/youtube-source.mp4`;
@@ -86,4 +92,29 @@ test("lien YouTube : aperçu sans capture d'écran, puis MP4 dès que le fichier
   // Au rechargement, les clips sont toujours prêts.
   await page.reload();
   await expect(all).toBeVisible({ timeout: 60_000 });
+});
+
+test("lien YouTube sans fichier : un clip par enregistrement d'écran", async ({ page }) => {
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_API }));
+  await page.route("https://www.youtube.com/embed/**", (route) => route.fulfill({ contentType: "text/html", body: "<p>video</p>" }));
+  await page.goto("/");
+  await page.getByLabel("Email").fill("test@example.com");
+  await page.getByLabel("Mot de passe").fill("mot-de-passe-de-test");
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByLabel("Ou un lien YouTube (vidéo publique)").fill("https://youtu.be/abcdefghijk");
+  await page.getByLabel("Durée minimale (s)").fill("10");
+  await page.getByLabel("Durée maximale (s)").fill("30");
+  await page.getByRole("button", { name: "Générer les clips" }).click();
+
+  const record = page.getByRole("button", { name: "Télécharger par enregistrement d'écran" });
+  await expect(record).toBeVisible({ timeout: 60_000 });
+  const download = page.waitForEvent("download", { timeout: 180_000 });
+  await record.click();
+  const file = `${dir}/recorded.mp4`;
+  await (await download).saveAs(file);
+  const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-of", "json", file]).toString());
+  const picture = probe.streams.find((s: { codec_type: string }) => s.codec_type === "video");
+  expect([picture.width, picture.height]).toEqual([1080, 1920]);
+  expect(Number(picture.duration)).toBeGreaterThan(10);
+  await expect(page.getByRole("button", { name: "Télécharger le MP4" })).toBeVisible();
 });

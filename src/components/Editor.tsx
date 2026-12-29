@@ -38,10 +38,12 @@ type Props = {
   onChange: (patch: { start_s?: number; end_s?: number; settings?: ClipSettings }) => void;
   onDownload: () => void;
   onFile: (file: File) => void;
+  /** Null quand l'enregistrement d'écran est impossible (téléphone, autre navigateur). */
+  onRecord: (() => void) | null;
   onDeleted: () => void;
 };
 
-export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onFile, onDeleted }: Props) {
+export default function Editor({ clip, source, preview, status, settings, render, busy, ready, onChange, onDownload, onFile, onRecord, onDeleted }: Props) {
   const [framing, setFraming] = useState<{ key: string; data: Framing } | null>(null);
   const [analysing, setAnalysing] = useState<number | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -280,6 +282,11 @@ export default function Editor({ clip, source, preview, status, settings, render
               <input className="sr-only" type="file" accept="video/*,.mkv" disabled={busy}
                 onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
             </label>
+          )}
+          {!source && !ready && onRecord && (
+            <button className={button} disabled={busy} onClick={onRecord}>
+              Télécharger par enregistrement d&apos;écran
+            </button>
           )}
           <button className={button} disabled={!edit} onClick={srt}>Télécharger le .srt</button>
           <button className={button} onClick={() => navigator.clipboard.writeText(description).then(() => setCopied(true))}>

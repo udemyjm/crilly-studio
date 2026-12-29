@@ -17,12 +17,16 @@ type Props = {
   settings: ClipSettings | null;
   /** Faux quand le lecteur est caché. */
   active: boolean;
+  /** Élément filmé pendant l'enregistrement d'écran. */
+  stage: RefObject<HTMLDivElement | null>;
+  /** Le lecteur entier remplit la fenêtre, sans rien par-dessus. */
+  recording: boolean;
 };
 
 type Scan = { words: Word[]; faces: { t: number; x: number }[] };
 
 /** Aperçu immédiat d'un clip YouTube : le lecteur recadré en 9:16, en boucle entre début et fin. */
-export default function YouTubeFrame({ box, player, ready, url, clip, settings, active }: Props) {
+export default function YouTubeFrame({ box, player, ready, url, clip, settings, active, stage, recording }: Props) {
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [scan, setScan] = useState<{ key: string; data: Scan | null; error?: string } | null>(null);
@@ -69,13 +73,13 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
 
   useEffect(() => {
     const current = player.current;
-    if (!ready || !current || !active || start === undefined) return;
+    if (!ready || !current || !active || recording || start === undefined) return;
     current.seekTo(start, true);
     current.pauseVideo();
-  }, [player, ready, active, clip?.id, start]);
+  }, [player, ready, active, recording, clip?.id, start]);
 
   useEffect(() => {
-    if (!ready || !active || start === undefined || end === undefined) return;
+    if (!ready || !active || recording || start === undefined || end === undefined) return;
     const timer = setInterval(() => {
       const current = player.current;
       if (!current) return;
@@ -86,7 +90,7 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
       if (isPlaying && (now >= end || now < start - 1)) current.seekTo(start, true);
     }, 100);
     return () => clearInterval(timer);
-  }, [player, ready, active, start, end]);
+  }, [player, ready, active, recording, start, end]);
 
   // Redessiné à chaque réglage et au fil de la lecture.
   const now = Math.max(time, start ?? 0);
@@ -109,7 +113,7 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
     return () => {
       cancelled = true;
     };
-  }, [hook, style, position, size, groups, now, cropped, active]);
+  }, [hook, style, position, size, groups, now, cropped, active, recording]);
 
   // Recadrage : le lecteur 16:9 est 3,16 fois plus large que le cadre 9:16, on le fait glisser.
   const mode = settings?.mode;
@@ -133,17 +137,34 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
 
   return (
     <>
-      <div className={`relative overflow-hidden rounded-xl bg-black ${cropped ? "aspect-[9/16]" : "aspect-video"}`}>
+      <div className={recording ? "fixed inset-0 z-50 flex items-start justify-center bg-black" : ""}>
         <div
-          ref={box}
-          style={cropped && !boxed ? { left: `${left}%` } : undefined}
-          className={!cropped ? "absolute inset-0" : boxed ? "absolute inset-x-0 top-1/2 aspect-video w-full -translate-y-1/2" : "absolute top-0 aspect-video h-full transition-[left] duration-300"}
-        />
-        {cropped && clip && (
-          <button type="button" aria-label={playing ? "Pause" : "Lecture"} onClick={toggle} className="absolute inset-0">
-            {active && <canvas ref={overlay} width={OUT_W} height={OUT_H} className="h-full w-full" />}
-          </button>
-        )}
+          ref={stage}
+          className={
+            recording
+              ? "relative aspect-video w-[min(100vw,calc((100vh-5rem)*16/9))]"
+              : `relative overflow-hidden rounded-xl bg-black ${cropped ? "aspect-[9/16]" : "aspect-video"}`
+          }
+        >
+          <div
+            ref={box}
+            style={cropped && !boxed && !recording ? { left: `${left}%` } : undefined}
+            className={
+              recording || !cropped
+                ? "absolute inset-0"
+                : boxed
+                  ? "absolute inset-x-0 top-1/2 aspect-video w-full -translate-y-1/2"
+                  : "absolute top-0 aspect-video h-full transition-[left] duration-300"
+            }
+          />
+          {/* Bloque la souris : YouTube n'affiche rien au survol pendant l'enregistrement. */}
+          {recording && <div className="absolute inset-0 cursor-none" />}
+          {cropped && clip && !recording && (
+            <button type="button" aria-label={playing ? "Pause" : "Lecture"} onClick={toggle} className="absolute inset-0">
+              {active && <canvas ref={overlay} width={OUT_W} height={OUT_H} className="h-full w-full" />}
+            </button>
+          )}
+        </div>
       </div>
       {cropped && (
         <button type="button" onClick={toggle} disabled={!ready} className="mt-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm">
