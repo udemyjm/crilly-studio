@@ -326,7 +326,7 @@ export default function Studio({ project }: { project: Project }) {
         <div className="flex flex-col gap-6 xl:flex-row">
           {videoId && (
             <div className={!hasClips ? "w-full max-w-xl" : showPlayer ? "w-full max-w-[320px] shrink-0" : "hidden"}>
-              <YouTubeFrame box={playerBox} player={player} ready={playerReady} clip={hasClips ? clip : null} active={showPlayer} />
+              <YouTubeFrame box={playerBox} player={player} ready={playerReady} clip={hasClips ? clip : null} settings={clip ? settingsOf(clip) : null} active={showPlayer} />
               {showPlayer && status}
             </div>
           )}
