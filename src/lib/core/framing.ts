@@ -72,19 +72,27 @@ function targets(samples: Sample[]): (number | null)[] {
   });
 }
 
-/** Lissage exponentiel avec zone morte. `cropFraction` : largeur du recadrage sur celle de la source. */
+/** Lissage avec zone morte. `cropFraction` : largeur du recadrage sur celle de la source. */
 function smooth(values: (number | null)[], cropFraction: number): number[] {
-  const first = values.find((v) => v !== null) ?? 0.5;
-  let camera = first;
-  let goal = first;
-  return values.map((value) => {
+  let goal = values.find((v) => v !== null) ?? 0.5;
+  const goals: number[] = [];
+  const jumps = [0];
+  values.forEach((value, i) => {
     if (value !== null) {
-      if (Math.abs(value - camera) > cropFraction * 0.6) camera = goal = value;
-      else if (Math.abs(value - goal) > cropFraction * 0.12) goal = value;
+      if (Math.abs(value - goal) > cropFraction * 0.6) {
+        goal = value;
+        if (i) jumps.push(i);
+      } else if (Math.abs(value - goal) > cropFraction * 0.12) goal = value;
     }
-    camera += 0.3 * (goal - camera);
-    return camera;
+    goals.push(goal);
   });
+  // L'analyse précède le rendu : lisser à l'aller puis au retour évite que la caméra traîne derrière la personne.
+  jumps.forEach((from, k) => {
+    const to = jumps[k + 1] ?? goals.length;
+    for (let i = from + 1; i < to; i++) goals[i] = goals[i - 1]! + 0.5 * (goals[i]! - goals[i - 1]!);
+    for (let i = to - 2; i >= from; i--) goals[i] = goals[i + 1]! + 0.5 * (goals[i]! - goals[i + 1]!);
+  });
+  return goals;
 }
 
 /** Découpe les échantillons en plans (changement brutal d'image) et calcule un cadrage par plan. */

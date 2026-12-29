@@ -20,6 +20,7 @@ export type RenderInput = {
   position: CaptionPosition;
   size: number;
   hook: string | null;
+  light?: boolean;
 };
 
 export type RenderResult = { blob: Blob; width: number; height: number; duration: number };

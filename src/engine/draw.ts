@@ -160,9 +160,7 @@ function drawHook(context: Context, hook: string) {
   });
 }
 
-const SAMPLE: Word[] = ["Aperçu", "des", "sous-titres"].map((word, i) => ({ word, start: i, end: i + 1 }));
-
-/** Habillage seul, posé sur le lecteur YouTube. Sans mots (`groups` nul), un texte d'exemple. */
+/** Habillage seul, posé sur le lecteur YouTube. */
 export function drawOverlay(
   context: Context,
   scene: Pick<Scene, "style" | "position" | "size" | "hook">,
@@ -172,9 +170,8 @@ export function drawOverlay(
   context.clearRect(0, 0, OUT_W, OUT_H);
   if (scene.hook) drawHook(context, scene.hook);
   if (scene.style === "none") return;
-  const sample = groups ? null : prepareCaptions(SAMPLE, scene.style)[0];
-  const group = groups ? groups.find((g) => time >= g.start && time < g.end) : sample;
-  if (group) drawCaption(context, group, scene.style, sample ? group.start + 0.5 : time, captionY(scene.position, null), scene.size);
+  const group = groups?.find((g) => time >= g.start && time < g.end);
+  if (group) drawCaption(context, group, scene.style, time, captionY(scene.position, null), scene.size);
 }
 
 let small: OffscreenCanvas | null = null;

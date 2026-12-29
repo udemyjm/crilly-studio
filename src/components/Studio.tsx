@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { run } from "@/engine/client";
 import { takeStart } from "@/lib/autostart";
 import {
@@ -24,7 +24,7 @@ import { browserClient } from "@/lib/supabase/client";
 import { createPlayer, youtubeId, type YouTubePlayer } from "@/lib/youtube";
 import Editor from "./Editor";
 import YouTubeFrame from "./YouTubeFrame";
-import { button, card, ErrorBox, isAbort, MiniBar, primary, ProgressBar, toFailure, type Failure } from "./ui";
+import { button, card, day, ErrorBox, isAbort, MiniBar, primary, ProgressBar, toFailure, type Failure } from "./ui";
 
 type Busy = { label: string; value: number; clipId?: string } | null;
 const mp4Key = (projectId: string, clipId: string) => `${projectId}-mp4-${clipId}`;
@@ -46,6 +46,7 @@ export default function Studio({ project }: { project: Project }) {
   const playerBox = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayer | null>(null);
   const [playerReady, setPlayerReady] = useState(false);
+  const [title, setTitle] = useState(project.title);
   // La génération dure plusieurs minutes : elle lit ces copies, toujours à jour.
   const latest = useRef({ clips: [] as ClipRow[], full: null as ClipSource | null, outputs: {} as Record<string, string> });
 
@@ -106,6 +107,21 @@ export default function Studio({ project }: { project: Project }) {
       player.current = null;
     };
   }, [videoId]);
+
+  // Le lecteur connaît le titre de la vidéo : il remplace « YouTube <identifiant> ».
+  useEffect(() => {
+    if (!playerReady || title !== `YouTube ${videoId}`) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const found = player.current?.getVideoData?.().title?.trim();
+      if (!found && ++tries < 20) return;
+      clearInterval(timer);
+      if (!found) return;
+      setTitle(found);
+      void browserClient().from("projects").update({ title: found }).eq("id", project.id).then();
+    }, 500);
+    return () => clearInterval(timer);
+  }, [playerReady, title, videoId, project.id]);
 
   async function task(step: string, work: (signal: AbortSignal) => Promise<void>) {
     abort.current?.abort();
@@ -241,6 +257,14 @@ export default function Studio({ project }: { project: Project }) {
     if (error) setFailure(toFailure("Enregistrement", new Error(error.message)));
   }
 
+  /** Sur petit écran l'aperçu se déplie sous le clip choisi : on le garde en vue. */
+  function select(id: string) {
+    setSelected(id);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      setTimeout(() => document.getElementById(`clip-${id}`)?.scrollIntoView({ behavior: "smooth" }), 100);
+    }
+  }
+
   const clip = clips?.find((c) => c.id === selected) ?? null;
   const byScore = [...(clips ?? [])].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const hasClips = Boolean(clips?.length);
@@ -259,7 +283,8 @@ export default function Studio({ project }: { project: Project }) {
         <Link href="/" className="text-sm text-zinc-400 hover:text-zinc-100">
           ← Projets
         </Link>
-        <h1 className="min-w-0 truncate text-xl font-bold">{project.title}</h1>
+        <h1 className="min-w-0 truncate text-xl font-bold">{title}</h1>
+        <span className="text-sm text-zinc-500">{day(project.created_at)}</span>
       </header>
 
       <div className="mt-4 flex flex-col gap-3">
@@ -290,9 +315,9 @@ export default function Studio({ project }: { project: Project }) {
         </div>
       )}
 
-      <div className={hasClips ? "mt-6 grid gap-6 lg:grid-cols-[18rem_1fr]" : "mt-4"}>
+      <div className={hasClips ? "mt-6 flex flex-col gap-2 lg:grid lg:grid-cols-[18rem_1fr] lg:gap-6" : "mt-4"}>
         {hasClips && (
-          <aside className="flex flex-col gap-2">
+          <aside className="contents lg:flex lg:flex-col lg:gap-2">
             {full && pending.length > 0 && (
               <button className={primary} disabled={Boolean(busy) || (Boolean(videoId) && !playerReady)} onClick={start}>
                 Continuer la génération ({pending.length})
@@ -303,9 +328,9 @@ export default function Studio({ project }: { project: Project }) {
                 Tout télécharger ({done.length})
               </button>
             )}
-            {byScore.map((c) => (
-              <div key={c.id} className={`${card} !p-3 ${c.id === selected ? "!border-yellow-400" : ""}`}>
-                <button className="w-full text-left" onClick={() => setSelected(c.id)}>
+            {byScore.map((c, i) => (
+              <div key={c.id} style={{ order: 2 * i }} id={`clip-${c.id}`} className={`${card} !p-3 ${c.id === selected ? "!border-yellow-400" : ""}`}>
+                <button className="w-full text-left" onClick={() => select(c.id)}>
                   <span className="mr-2 rounded bg-yellow-400 px-1.5 text-xs font-bold text-zinc-950">{c.score}</span>
                   <span className="text-sm font-semibold">{c.title}</span>
                   <span className="mt-1 block text-xs text-zinc-400">{c.reason}</span>
@@ -323,7 +348,10 @@ export default function Studio({ project }: { project: Project }) {
           </aside>
         )}
 
-        <div className="flex flex-col gap-6 xl:flex-row">
+        <div
+          style={{ "--under": 2 * byScore.findIndex((c) => c.id === selected) + 1 } as CSSProperties}
+          className="order-[var(--under)] flex min-w-0 flex-col gap-6 lg:order-none xl:flex-row"
+        >
           {videoId && (
             <div className={!hasClips ? "w-full max-w-xl" : showPlayer ? "w-full max-w-[320px] shrink-0" : "hidden"}>
               <YouTubeFrame box={playerBox} player={player} ready={playerReady} url={project.source_url!} clip={hasClips ? clip : null} settings={clip ? settingsOf(clip) : null} active={showPlayer} />

@@ -53,16 +53,19 @@ export async function renderClip(input: RenderInput, signal: AbortSignal, progre
   if (!video) throw new Error("Ce fichier ne contient pas de piste vidéo.");
   const width = await video.getDisplayWidth();
   const height = await video.getDisplayHeight();
-  const bitrate = videoBitrate(duration);
+  const scale = input.light ? 2 / 3 : 1;
+  const out = { width: OUT_W * scale, height: OUT_H * scale };
+  const bitrate = Math.round(videoBitrate(duration) * (input.light ? 0.55 : 1));
 
-  const options = { width: OUT_W, height: OUT_H, bitrate };
+  const options = { ...out, bitrate };
   const hardware = await canEncodeVideo("avc", { ...options, hardwareAcceleration: "prefer-hardware" });
   if (!hardware && !(await canEncodeVideo("avc", options))) {
     throw new Error("Ce navigateur ne sait pas encoder en H.264. Utilise Chrome, Edge ou Brave sur ordinateur.");
   }
 
-  const canvas = new OffscreenCanvas(OUT_W, OUT_H);
+  const canvas = new OffscreenCanvas(out.width, out.height);
   const context = canvas.getContext("2d", { alpha: false })!;
+  context.scale(scale, scale);
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
   const videoSource = new CanvasSource(canvas, {
@@ -119,5 +122,5 @@ export async function renderClip(input: RenderInput, signal: AbortSignal, progre
     throw error;
   }
   progress(1);
-  return { blob: new Blob([target.buffer!], { type: "video/mp4" }), width: OUT_W, height: OUT_H, duration };
+  return { blob: new Blob([target.buffer!], { type: "video/mp4" }), ...out, duration };
 }

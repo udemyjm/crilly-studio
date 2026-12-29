@@ -88,6 +88,7 @@ export function renderInput(
     position: settings.position,
     size: settings.size,
     hook: settings.hookTitle ? clip.title : null,
+    light: settings.light,
   };
 }
 
