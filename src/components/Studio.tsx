@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { run } from "@/engine/client";
 import { takeStart } from "@/lib/autostart";
 import {
+  cachedStep,
   check,
   clipSettings,
   loadOutputs,
@@ -18,13 +19,16 @@ import {
 } from "@/lib/data";
 import { generateClip, signature, type ClipSource } from "@/lib/compose";
 import type { ClipSettings } from "@/lib/core/types";
+import { captureRange, captureSupported, openShare } from "@/lib/capture";
+import { post } from "@/lib/api";
+import type { Word } from "@/lib/core/types";
 import { loadSource, saveSource } from "@/lib/opfs";
 import { analyzeFile, analyzeYouTube, attachFile, transcribeFile } from "@/lib/pipeline";
 import { browserClient } from "@/lib/supabase/client";
 import { createPlayer, youtubeId, type YouTubePlayer } from "@/lib/youtube";
 import Editor from "./Editor";
 import YouTubeFrame from "./YouTubeFrame";
-import { button, card, day, ErrorBox, isAbort, MiniBar, primary, ProgressBar, toFailure, type Failure } from "./ui";
+import { button, card, day, ErrorBox, isAbort, MiniBar, primary, ProgressBar, SourceIcon, toFailure, type Failure } from "./ui";
 
 type Busy = { label: string; value: number; clipId?: string } | null;
 const mp4Key = (projectId: string, clipId: string) => `${projectId}-mp4-${clipId}`;
@@ -44,6 +48,8 @@ export default function Studio({ project }: { project: Project }) {
   const [note, setNote] = useState("");
   const abort = useRef<AbortController | null>(null);
   const playerBox = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [recording, setRecording] = useState(false);
   const player = useRef<YouTubePlayer | null>(null);
   const [playerReady, setPlayerReady] = useState(false);
   const [title, setTitle] = useState(project.title);
@@ -222,6 +228,62 @@ export default function Studio({ project }: { project: Project }) {
           await save(clip);
         });
 
+  /** Sans fichier : filme le passage dans le lecteur, puis fabrique le MP4 avec les réglages choisis. */
+  async function recordClip(clip: ClipRow) {
+    let stream: MediaStream;
+    try {
+      stream = await openShare(); // en premier : le navigateur exige le clic
+    } catch (error) {
+      return setFailure(toFailure("Enregistrement", error));
+    }
+    await task("Enregistrement", async (signal) => {
+      const step = (label: string, v: number) => progress(label, v, clip.id);
+      let shot;
+      try {
+        setRecording(true);
+        await new Promise((r) => setTimeout(r, 500)); // le temps que le lecteur s'agrandisse
+        if (!player.current || !stage.current) throw new Error("Lecteur YouTube indisponible : recharge la page.");
+        const range = { start: clip.start_s, end: clip.end_s };
+        shot = await captureRange(stream, player.current, stage.current, range, (v) => step("Enregistrement, ne touche à rien", v), signal);
+      } finally {
+        stream.getTracks().forEach((t) => t.stop());
+        setRecording(false);
+      }
+      step("Sous-titres", 0);
+      // Même mini-analyse (et même cache) que l'aperçu.
+      const from = Math.max(0, Math.floor(clip.start_s / 10) * 10);
+      const to = Math.ceil(clip.end_s / 10) * 10;
+      const scan = await cachedStep(project.id, `preview:${from}:${to}`, () =>
+        post<{ words: Word[]; faces: unknown[] }>("/api/preview", { url: project.source_url, from, to }, signal),
+      );
+      const { offset, blob: file } = shot;
+      const source: ClipSource = {
+        file,
+        key: `record:${clip.id}:${Date.now()}`,
+        words: scan.words.map((w) => ({ ...w, start: w.start - offset, end: w.end - offset })),
+        levels: [],
+        approximate: true,
+      };
+      // Temps des mots estimés : couper les silences dessus risquerait de manger des paroles.
+      let settings: ClipSettings = { ...settingsOf(clip), trimSilences: false, removed: [], edits: {}, shots: {} };
+      if (settings.mode === "gaming" && !settings.facecam) {
+        const facecam = await run("facecam", { file }, { signal });
+        settings = facecam ? { ...settings, facecam } : { ...settings, mode: "center" };
+      }
+      const shifted = { ...clip, start_s: clip.start_s - offset, end_s: clip.end_s - offset };
+      const result = await generateClip(source, shifted, settings, step, signal);
+      await saveSource(mp4Key(project.id, clip.id), result.blob);
+      const value = signature(clip, settingsOf(clip));
+      await saveStep(project.id, `output:${clip.id}`, { signature: value });
+      latest.current.outputs[clip.id] = value;
+      setOutputs({ ...latest.current.outputs });
+      download(result.blob, clip.title);
+      await saveRender(clip, result.blob, result.width, result.height, result.duration).then(reload, (error) =>
+        setNote(`Clip prêt sur ce PC, mais pas de copie en ligne : ${error instanceof Error ? error.message : error}`),
+      );
+    });
+  }
+
   const downloadAll = async (list: ClipRow[]) => {
     for (const clip of list) {
       const blob = await loadSource(mp4Key(project.id, clip.id));
@@ -283,7 +345,9 @@ export default function Studio({ project }: { project: Project }) {
         <Link href="/" className="text-sm text-zinc-400 hover:text-zinc-100">
           ← Projets
         </Link>
-        <h1 className="min-w-0 truncate text-xl font-bold">{title}</h1>
+        <h1 className="min-w-0 truncate text-xl font-bold"><SourceIcon type={project.source_type} />
+          {title}
+        </h1>
         <span className="text-sm text-zinc-500">{day(project.created_at)}</span>
       </header>
 
@@ -354,7 +418,7 @@ export default function Studio({ project }: { project: Project }) {
         >
           {videoId && (
             <div className={!hasClips ? "w-full max-w-xl" : showPlayer ? "w-full max-w-[320px] shrink-0" : "hidden"}>
-              <YouTubeFrame box={playerBox} player={player} ready={playerReady} url={project.source_url!} clip={hasClips ? clip : null} settings={clip ? settingsOf(clip) : null} active={showPlayer} />
+              <YouTubeFrame box={playerBox} player={player} ready={playerReady} url={project.source_url!} clip={hasClips ? clip : null} stage={stage} recording={recording} settings={clip ? settingsOf(clip) : null} active={showPlayer} />
               {showPlayer && status}
             </div>
           )}
@@ -373,12 +437,18 @@ export default function Studio({ project }: { project: Project }) {
                 onChange={(patch) => update(clip, patch)}
                 onDownload={() => downloadClip(clip)}
                 onFile={addFile}
+                onRecord={videoId && playerReady && captureSupported() ? () => recordClip(clip) : null}
                 onDeleted={reload}
               />
             </div>
           )}
         </div>
       </div>
+      {recording && busy && (
+        <div className="fixed inset-x-4 bottom-2 z-[60]">
+          <ProgressBar label={busy.label} value={busy.value} onCancel={cancel} />
+        </div>
+      )}
     </main>
   );
 }

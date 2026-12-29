@@ -21,6 +21,7 @@ export type RenderInput = {
   size: number;
   hook: string | null;
   light?: boolean;
+  blur?: number;
 };
 
 export type RenderResult = { blob: Blob; width: number; height: number; duration: number };

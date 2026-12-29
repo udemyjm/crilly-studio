@@ -38,6 +38,7 @@ export type Scene = {
   size: number;
   hook: string | null;
   words: Word[];
+  blur?: number;
 };
 
 export function prepareCaptions(words: Word[], style: CaptionStyle): CaptionGroup[] {
@@ -177,11 +178,11 @@ export function drawOverlay(
 let small: OffscreenCanvas | null = null;
 
 /** Fond flou : flouter une miniature puis l'agrandir coûte bien moins cher que flouter en 1080x1920. */
-function drawBlurred(context: Context, image: CanvasImageSource, crop: readonly [number, number, number, number], dst: Rect) {
+function drawBlurred(context: Context, image: CanvasImageSource, crop: readonly [number, number, number, number], dst: Rect, strength: number) {
   small ??= new OffscreenCanvas(135, 240);
   const thumb = small.getContext("2d")!;
-  thumb.filter = "blur(4px) brightness(0.55)";
-  thumb.drawImage(image, ...crop, -10, -10, small.width + 20, small.height + 20);
+  thumb.filter = `blur(${4 * strength}px) brightness(0.55)`;
+  thumb.drawImage(image, ...crop, -30, -30, small.width + 60, small.height + 60);
   context.drawImage(small, dst.x, dst.y, dst.w, dst.h);
 }
 
@@ -209,7 +210,7 @@ export function drawFrame(
   context.imageSmoothingQuality = "high";
   for (const { src, dst, blur } of layers) {
     const crop = [src.x * sourceWidth, src.y * sourceHeight, src.w * sourceWidth, src.h * sourceHeight] as const;
-    if (blur) drawBlurred(context, image, crop, dst);
+    if (blur) drawBlurred(context, image, crop, dst, scene.blur ?? 1);
     else context.drawImage(image, ...crop, dst.x, dst.y, dst.w, dst.h);
   }
 
