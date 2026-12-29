@@ -29,6 +29,8 @@ export type ClipSettings = {
   hookTitle: boolean;
   /** Export en 720x1280, nettement plus rapide à encoder. Absent : 1080x1920. */
   light?: boolean;
+  /** Force du fond flou, de 0 à 3 (1 par défaut). */
+  blur?: number;
   trimSilences: boolean;
   /** Indices (dans la transcription) des mots retirés de la vidéo. */
   removed: number[];

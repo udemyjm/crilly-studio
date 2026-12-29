@@ -92,7 +92,7 @@ export default function Editor({ clip, source, preview, status, settings, render
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [source, start, end, textKey],
   );
-  const sceneKey = JSON.stringify([settings.mode, settings.facecam, settings.shots, settings.style, settings.position, settings.size, settings.hookTitle]);
+  const sceneKey = JSON.stringify([settings.mode, settings.facecam, settings.shots, settings.style, settings.position, settings.size, settings.hookTitle, settings.blur]);
   const scene: Scene | null = useMemo(
     () =>
       framing && edit
@@ -104,6 +104,7 @@ export default function Editor({ clip, source, preview, status, settings, render
             style: settings.style,
             position: settings.position,
             size: settings.size,
+            blur: settings.blur,
             hook: settings.hookTitle ? clip.title : null,
             words: edit.words,
           }
@@ -195,6 +196,13 @@ export default function Editor({ clip, source, preview, status, settings, render
               {POSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </label>
+          {settings.mode === "blur" && (
+            <label className="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-3">
+              Intensité du flou ({Math.round((settings.blur ?? 1) * 100)} %)
+              <input className="accent-yellow-400" type="range" min={0} max={3} step={0.25} value={settings.blur ?? 1}
+                onChange={(e) => set({ blur: Number(e.target.value) })} />
+            </label>
+          )}
           <label className="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-3">
             Taille des sous-titres ({Math.round(settings.size * 100)} %)
             <input className="accent-yellow-400" type="range" {...CAPTION_SIZE} value={settings.size} disabled={settings.style === "none"}
