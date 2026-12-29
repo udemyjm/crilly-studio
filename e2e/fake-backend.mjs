@@ -72,6 +72,10 @@ function generated(prompt) {
     }));
     return { ratings };
   }
+  if (prompt.includes("words : chaque mot")) {
+    const from = Number(prompt.match(/entre (\d+) et (\d+)\./)[1]);
+    return { words: [{ word: "bonjour", start: from + 1, end: from + 2 }], faces: [{ t: from, x: 0.3 }] };
+  }
   if (prompt.includes("Regarde et écoute cette portion")) {
     const from = Number(prompt.match(/entre (\d+) et \d+\./)[1]);
     return { clips: [[20, 45], [100, 130]].map(([start, end], i) => ({ title: `Passage ${from}-${i}`, reason: "test", description: "test", score: 90 - i * 10 - from / 100, start: from + start, end: from + end })) };

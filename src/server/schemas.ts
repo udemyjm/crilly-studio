@@ -36,3 +36,8 @@ export const Ratings = z.object({
     }),
   ),
 });
+
+export const PreviewScan = z.object({
+  words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })),
+  faces: z.array(z.object({ t: z.number(), x: z.number() })),
+});
