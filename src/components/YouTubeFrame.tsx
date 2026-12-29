@@ -5,7 +5,7 @@ import { drawOverlay, loadFonts, prepareCaptions } from "@/engine/draw";
 import { post } from "@/lib/api";
 import { HOOK_SECONDS, OUT_H, OUT_W, type ClipSettings, type Word } from "@/lib/core/types";
 import { cachedStep, type ClipRow } from "@/lib/data";
-import type { YouTubePlayer } from "@/lib/youtube";
+import { youtubeId, type YouTubePlayer } from "@/lib/youtube";
 
 type Props = {
   box: RefObject<HTMLDivElement | null>;
@@ -142,10 +142,21 @@ export default function YouTubeFrame({ box, player, ready, url, clip, settings, 
           ref={stage}
           className={
             recording
-              ? "relative aspect-video w-[min(100vw,calc((100vh-5rem)*16/9))]"
+              ? "relative isolate aspect-video w-[min(100vw,calc((100vh-5rem)*16/9))]"
               : `relative overflow-hidden rounded-xl bg-black ${cropped ? "aspect-[9/16]" : "aspect-video"}`
           }
         >
+          {boxed && !recording && (
+            // Le lecteur YouTube ne se laisse pas flouter : la miniature floutée donne l'idée du réglage.
+            <div
+              aria-hidden
+              className="absolute inset-0 scale-125 bg-cover bg-center"
+              style={{
+                backgroundImage: `url(https://i.ytimg.com/vi/${youtubeId(url)}/hqdefault.jpg)`,
+                filter: `blur(${8 * (settings?.blur ?? 1)}px) brightness(0.55)`,
+              }}
+            />
+          )}
           <div
             ref={box}
             style={cropped && !boxed && !recording ? { left: `${left}%` } : undefined}

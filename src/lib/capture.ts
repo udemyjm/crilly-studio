@@ -2,7 +2,11 @@
 import { hideCaptions, type YouTubePlayer } from "./youtube";
 
 type CropWindow = Window & { CropTarget?: { fromElement(element: Element): Promise<unknown> } };
-type CroppableTrack = MediaStreamTrack & { cropTo?: (target: unknown) => Promise<void> };
+type RestrictWindow = Window & { RestrictionTarget?: { fromElement(element: Element): Promise<unknown> } };
+type CroppableTrack = MediaStreamTrack & {
+  cropTo?: (target: unknown) => Promise<void>;
+  restrictTo?: (target: unknown) => Promise<void>;
+};
 
 /** Marge enregistrée autour du clip. */
 const PADDING = 1;
@@ -18,7 +22,7 @@ export async function openShare(): Promise<MediaStream> {
   const stream = await navigator.mediaDevices
     .getDisplayMedia({
       video: { frameRate: 30 },
-      audio: { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       preferCurrentTab: true,
       selfBrowserSurface: "include",
     } as DisplayMediaStreamOptions)
@@ -63,10 +67,18 @@ export async function captureRange(
   range: { start: number; end: number },
   progress: (v: number) => void,
   signal: AbortSignal,
+  /** Appelé si le lecteur peut être masqué sans que le masque soit filmé (Chrome et Edge récents). */
+  onHideable: () => void,
 ): Promise<{ blob: Blob; offset: number }> {
   const alive = () => check(signal, stream);
   try {
-    await (stream.getVideoTracks()[0] as CroppableTrack).cropTo!(await (window as CropWindow).CropTarget!.fromElement(element));
+    const track = stream.getVideoTracks()[0] as CroppableTrack;
+    const restriction = (window as RestrictWindow).RestrictionTarget;
+    const hidden = restriction && track.restrictTo
+      ? await restriction.fromElement(element).then((target) => track.restrictTo!(target)).then(() => true, () => false)
+      : false;
+    if (hidden) onHideable();
+    else await track.cropTo!(await (window as CropWindow).CropTarget!.fromElement(element));
     const from = Math.max(0, range.start - PADDING);
     const to = range.end + PADDING;
     const lead = Math.max(0, from - PREROLL);

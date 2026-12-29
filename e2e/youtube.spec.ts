@@ -117,4 +117,9 @@ test("lien YouTube sans fichier : un clip par enregistrement d'écran", async ({
   expect([picture.width, picture.height]).toEqual([1080, 1920]);
   expect(Number(picture.duration)).toBeGreaterThan(10);
   await expect(page.getByRole("button", { name: "Télécharger le MP4" })).toBeVisible();
+  // Le lecteur était masqué pendant l'enregistrement : c'est bien lui qui est filmé, pas le masque.
+  const colour = execFileSync("ffmpeg", ["-v", "error", "-ss", "2", "-i", file, "-frames:v", "1", "-vf", "crop=2:2:20:1800", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  expect(colour[2]!).toBeGreaterThan(70);
+  // Le passage reste affiché avec toutes les options.
+  await expect(page.locator("canvas[width='1080']:visible")).toBeVisible({ timeout: 30_000 });
 });

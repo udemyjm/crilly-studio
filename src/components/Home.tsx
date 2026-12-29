@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { run } from "@/engine/client";
 import { requestStart } from "@/lib/autostart";
 import { CAPTION_SIZE, CLIP_CEILING, CLIP_FLOOR, clipLength, MAX_CLIP, MIN_CLIP, type CaptionStyle, type ContentKind, type FrameMode, type ProjectOptions } from "@/lib/core/types";
-import { check, deleteProject, STORAGE_LIMIT, storageUsed, type Project } from "@/lib/data";
+import { check, deleteProject, deleteRender, STORAGE_LIMIT, storageUsed, type Project, type RenderRow } from "@/lib/data";
 import { removeSources, saveSource } from "@/lib/opfs";
 import { browserClient } from "@/lib/supabase/client";
 import { youtubeId } from "@/lib/youtube";
@@ -47,9 +47,30 @@ export default function Home({ projects }: { projects: Project[] }) {
   const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => void (fileUrl && URL.revokeObjectURL(fileUrl)), [fileUrl]);
 
+  /** MP4 en ligne de chaque projet. */
+  const [online, setOnline] = useState<Record<string, RenderRow[]>>({});
+
   useEffect(() => {
     storageUsed().then(setUsed, () => setUsed(null));
+    const db = browserClient();
+    Promise.all([db.from("renders").select("*"), db.from("clips").select("id, project_id")]).then(([renders, clips]) => {
+      const owner = new Map((clips.data ?? []).map((c) => [c.id, c.project_id]));
+      const found: Record<string, RenderRow[]> = {};
+      for (const row of renders.data ?? []) (found[owner.get(row.clip_id) ?? ""] ??= []).push(row);
+      setOnline(found);
+    });
   }, []);
+
+  async function free(project: Project) {
+    if (!confirm(`Supprimer les MP4 en ligne de « ${project.title} » ? Le projet et ses clips restent.`)) return;
+    try {
+      for (const row of online[project.id] ?? []) await deleteRender(row);
+      setOnline((current) => ({ ...current, [project.id]: [] }));
+      setUsed(await storageUsed());
+    } catch (error) {
+      setFailure(toFailure("Suppression", error));
+    }
+  }
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -225,6 +246,15 @@ export default function Home({ projects }: { projects: Project[] }) {
                   {project.title}
                   <span className="ml-2 text-xs text-zinc-500">{day(project.created_at)}</span>
                 </Link>
+                {Boolean(online[project.id]?.length) && (
+                  <button
+                    className="ml-auto shrink-0 text-xs text-zinc-500 hover:text-red-400"
+                    title="Supprimer les MP4 en ligne de ce projet"
+                    onClick={() => free(project)}
+                  >
+                    {online[project.id]!.length} MP4 · {megabytes(online[project.id]!.reduce((sum, r) => sum + Number(r.size_bytes), 0))} ✕
+                  </button>
+                )}
                 <button className={button} onClick={() => remove(project)}>
                   Supprimer
                 </button>
