@@ -48,8 +48,6 @@ export default function Studio({ project }: { project: Project }) {
   const [playerReady, setPlayerReady] = useState(false);
   // La génération dure plusieurs minutes : elle lit ces copies, toujours à jour.
   const latest = useRef({ clips: [] as ClipRow[], full: null as ClipSource | null, outputs: {} as Record<string, string> });
-  /** MP4 que le navigateur n'a pas pu écrire sur le disque. */
-  const memory = useRef(new Map<string, Blob>());
 
   const reload = useCallback(async () => {
     const db = browserClient();
@@ -162,7 +160,7 @@ export default function Studio({ project }: { project: Project }) {
         await update(clip, { settings });
       }
       const result = await generateClip(source, clip, settings, step, signal);
-      if (!(await saveSource(mp4Key(project.id, clip.id), result.blob))) memory.current.set(clip.id, result.blob);
+      await saveSource(mp4Key(project.id, clip.id), result.blob);
       const value = signature(clip, settings);
       await saveStep(project.id, `output:${clip.id}`, { signature: value });
       latest.current.outputs[clip.id] = value;
@@ -192,12 +190,8 @@ export default function Studio({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, au premier chargement complet
   }, [loaded, playerReady]);
 
-  async function localBlob(clipId: string) {
-    return memory.current.get(clipId) ?? (await loadSource(mp4Key(project.id, clipId)));
-  }
-
   async function save(clip: ClipRow) {
-    const blob = await localBlob(clip.id);
+    const blob = await loadSource(mp4Key(project.id, clip.id));
     if (!blob) throw new Error("MP4 introuvable sur ce PC : relance la génération.");
     download(blob, clip.title);
   }
@@ -214,7 +208,7 @@ export default function Studio({ project }: { project: Project }) {
 
   const downloadAll = async (list: ClipRow[]) => {
     for (const clip of list) {
-      const blob = await localBlob(clip.id);
+      const blob = await loadSource(mp4Key(project.id, clip.id));
       if (blob) download(blob, clip.title);
       // Chrome ignore des téléchargements lancés trop près les uns des autres.
       await new Promise((r) => setTimeout(r, 500));
@@ -227,9 +221,7 @@ export default function Studio({ project }: { project: Project }) {
       if (project.duration_s && Math.abs(info.duration - project.duration_s) > 5) {
         throw new Error("Ce fichier n'a pas la même durée que la vidéo du projet.");
       }
-      if (!(await saveSource(`${project.id}-source`, file))) {
-        throw new Error("Le navigateur n'a pas pu garder le fichier : libère de l'espace disque.");
-      }
+      await saveSource(`${project.id}-source`, file);
       if (latest.current.clips.length) {
         await attachFile(project, file, progress, signal);
         const list = await reload();
