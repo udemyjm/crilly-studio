@@ -1,6 +1,6 @@
 import { CanvasSink } from "mediabunny";
 import { buildShots, suggestFacecam, type Face, type Sample } from "@/lib/core/framing";
-import { OUT_H, OUT_W } from "@/lib/core/types";
+import { OUT_H, OUT_W, type Rect } from "@/lib/core/types";
 import { createDetector } from "./faces";
 import { openTracks, throwIfAborted } from "./media";
 import type { Framing } from "./protocol";
@@ -35,6 +35,7 @@ export async function analyzeFraming(
   end: number,
   signal: AbortSignal,
   progress: (v: number) => void,
+  facecam?: Rect | null,
 ): Promise<Framing> {
   const detect = await getDetector();
   const { sink, width, height, ratio } = await videoSink(file, WIDTH);
@@ -43,6 +44,9 @@ export async function analyzeFraming(
   const samples: Sample[] = [];
   let previous: Float32Array | null = null;
   let index = 0;
+  // Un visage de facecam est minuscule dans l'image entière : on l'agrandit pour le détecter.
+  const zoom = facecam ? new OffscreenCanvas(Math.max(1, Math.round(facecam.w * width)), Math.max(1, Math.round(facecam.h * height))) : null;
+  const inZone: Face[][] = [];
   for await (const frame of sink.canvasesAtTimestamps(times)) {
     throwIfAborted(signal);
     const t = times[index++]!;
@@ -52,10 +56,15 @@ export async function analyzeFraming(
     if (previous) for (let i = 0; i < thumb.length; i++) change += Math.abs(thumb[i]! - previous[i]!) / thumb.length;
     previous = thumb;
     samples.push({ t, faces: await detect(frame.canvas, width, height), change });
+    if (zoom && facecam) {
+      zoom.getContext("2d")!.drawImage(frame.canvas, facecam.x * width, facecam.y * height, zoom.width, zoom.height, 0, 0, zoom.width, zoom.height);
+      const found = await detect(zoom, zoom.width, zoom.height);
+      inZone.push(found.map((f) => ({ ...f, x: facecam.x + f.x * facecam.w, y: facecam.y + f.y * facecam.h, w: f.w * facecam.w, h: f.h * facecam.h })));
+    }
     progress(index / times.length);
   }
   const cropFraction = Math.min(1, OUT_W / OUT_H / ratio);
-  return { shots: buildShots(samples, start, end, cropFraction), faces: samples.map(({ t, faces }) => ({ t, faces })) };
+  return { shots: buildShots(samples, start, end, cropFraction), faces: samples.map(({ t, faces }, i) => ({ t, faces: [...(inZone[i] ?? []), ...faces] })) };
 }
 
 export async function findFacecam(file: Blob, signal: AbortSignal) {

@@ -17,7 +17,7 @@ const handlers: { [K in keyof Requests]: Handler<K> } = {
     audio: await excerptAudio(file, start, end, signal),
     frames: await grabFrames(file, times, signal),
   }),
-  framing: ({ file, start, end }, signal, progress) => analyzeFraming(file, start, end, signal, progress),
+  framing: ({ file, start, end, facecam }, signal, progress) => analyzeFraming(file, start, end, signal, progress, facecam),
   facecam: ({ file }, signal) => findFacecam(file, signal),
   render: (input, signal, progress) => renderClip(input, signal, progress),
 };

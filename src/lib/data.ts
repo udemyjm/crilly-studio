@@ -62,7 +62,7 @@ export async function loadOutputs(projectId: string): Promise<Map<string, string
   );
 }
 
-export type Recording = { offset: number; end: number; key: string; words: Word[] };
+export type Recording = { offset: number; end: number; key: string; words: Word[]; levels?: number[] };
 
 /** Passages enregistrés depuis le lecteur YouTube, par clip. */
 export async function loadRecordings(projectId: string): Promise<[string, Recording][]> {

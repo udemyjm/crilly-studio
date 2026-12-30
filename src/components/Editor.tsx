@@ -6,7 +6,7 @@ import type { Scene } from "@/engine/draw";
 import type { Framing } from "@/engine/protocol";
 import { buildSrt } from "@/lib/core/captions";
 import { outputDuration } from "@/lib/core/timeline";
-import { CAPTION_SIZE, type CaptionPosition, type CaptionStyle, type ClipSettings, type FrameMode } from "@/lib/core/types";
+import { CAPTION_SIZE, type CaptionPosition, type CaptionStyle, type ClipSettings, type FrameMode, type Rect } from "@/lib/core/types";
 import { clipRange, framingFor, timeline, type ClipSource } from "@/lib/compose";
 import { deleteRender, type ClipRow, type RenderRow } from "@/lib/data";
 import FacecamPicker from "./FacecamPicker";
@@ -56,16 +56,18 @@ export default function Editor({ clip, source, preview, status, settings, render
   const range = source ? clipRange(clip) : null;
   const start = range ? Math.max(0, range.start - offset) : 0;
   const end = range ? range.end - offset : 0;
-  // Passage enregistré : les temps des mots sont estimés, on ne coupe rien dedans.
+  // Passage enregistré : pas de retouche mot à mot, seuls les silences entendus sont coupés.
   const cut = useMemo(
-    () => (source?.recorded ? { ...settings, trimSilences: false, removed: [], edits: {} } : settings),
+    () => (source?.recorded ? { ...settings, removed: [], edits: {} } : settings),
     [source, settings],
   );
 
+  const zoneKey = settings.mode === "gaming" && settings.facecam ? JSON.stringify(settings.facecam) : "";
   useEffect(() => {
     if (!source) return;
     const controller = new AbortController();
-    const request = framingFor(clip.project_id, source, start, end, setAnalysing, controller.signal);
+    const zone = zoneKey ? (JSON.parse(zoneKey) as Rect) : null;
+    const request = framingFor(clip.project_id, source, start, end, setAnalysing, controller.signal, zone);
     request.promise.then(
       (data) => {
         setFraming({ key: request.key, data });
@@ -77,7 +79,7 @@ export default function Editor({ clip, source, preview, status, settings, render
       },
     );
     return () => controller.abort();
-  }, [clip.project_id, source, start, end]);
+  }, [clip.project_id, source, start, end, zoneKey]);
 
   const current = useRef(settings);
   useEffect(() => {
@@ -223,7 +225,7 @@ export default function Editor({ clip, source, preview, status, settings, render
             <input type="checkbox" checked={settings.hookTitle} onChange={(e) => set({ hookTitle: e.target.checked })} /> Titre d&apos;accroche
           </label>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input type="checkbox" checked={cut.trimSilences} disabled={source?.recorded} onChange={(e) => set({ trimSilences: e.target.checked })} /> Retirer silences et hésitations
+            <input type="checkbox" checked={cut.trimSilences} onChange={(e) => set({ trimSilences: e.target.checked })} /> Retirer silences et hésitations
           </label>
           <label className="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-3">
             Qualité d&apos;export

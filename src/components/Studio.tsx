@@ -10,6 +10,7 @@ import {
   clipSettings,
   loadOutputs,
   loadRecordings,
+  deleteRender,
   loadTranscript,
   projectOptions,
   saveRender,
@@ -25,7 +26,7 @@ import { post } from "@/lib/api";
 import { buildSrt } from "@/lib/core/captions";
 import type { Word } from "@/lib/core/types";
 import { loadSource, saveSource } from "@/lib/opfs";
-import { analyzeFile, analyzeYouTube, attachFile, transcribeFile } from "@/lib/pipeline";
+import { analyzeFile, analyzeYouTube, attachFile, forgetSelection, transcribeFile } from "@/lib/pipeline";
 import { browserClient } from "@/lib/supabase/client";
 import { createPlayer, youtubeId, type YouTubePlayer } from "@/lib/youtube";
 import Editor from "./Editor";
@@ -33,6 +34,8 @@ import YouTubeFrame from "./YouTubeFrame";
 import { button, card, day, ErrorBox, megabytes, isAbort, MiniBar, primary, ProgressBar, SourceIcon, toFailure, type Failure } from "./ui";
 
 type Recorded = { source: ClipSource; offset: number; end: number };
+/** Volume du passage ; sans lui (audio illisible), aucun silence n'est coupé. */
+const levelsOf = (file: Blob) => run("audio", { file }).then((audio) => audio.levels, () => [] as number[]);
 type Busy = { label: string; value: number; clipId?: string } | null;
 const recKey = (projectId: string, clipId: string) => `${projectId}-rec-${clipId}`;
 const mp4Key = (projectId: string, clipId: string) => `${projectId}-mp4-${clipId}`;
@@ -93,9 +96,9 @@ export default function Studio({ project }: { project: Project }) {
       if (await loadSource(mp4Key(project.id, clipId))) latest.current.outputs[clipId] = value;
     }
     setOutputs({ ...latest.current.outputs });
-    for (const [clipId, { offset, end, key, words }] of await loadRecordings(project.id)) {
+    for (const [clipId, { offset, end, key, words, levels }] of await loadRecordings(project.id)) {
       const file = await loadSource(recKey(project.id, clipId));
-      if (file) recorded.current[clipId] = { offset, end, source: { file, key, words, levels: [], approximate: true, recorded: true } };
+      if (file) recorded.current[clipId] = { offset, end, source: { file, key, words, levels: levels ?? (await levelsOf(file)), approximate: true, recorded: true } };
     }
     setRecordings({ ...recorded.current });
   }, [project.id]);
@@ -205,7 +208,7 @@ export default function Studio({ project }: { project: Project }) {
       const result = await generateClip(
         source,
         { ...clip, start_s: clip.start_s - offset, end_s: clip.end_s - offset },
-        rec ? { ...settings, trimSilences: false, removed: [], edits: {} } : settings,
+        rec ? { ...settings, removed: [], edits: {} } : settings,
         step,
         signal,
       );
@@ -238,6 +241,19 @@ export default function Studio({ project }: { project: Project }) {
     if (loaded && (!videoId || playerReady) && takeStart(project.id)) void start();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, au premier chargement complet
   }, [loaded, playerReady]);
+
+  /** Autres extraits pour le même projet : la transcription est gardée, les clips actuels restent en cas d'échec. */
+  const regenerate = () => {
+    if (!confirm("Remplacer ces clips par de nouveaux ? Les clips actuels et leurs MP4 en ligne seront supprimés.")) return;
+    void task("Nouveaux clips", async (signal) => {
+      const old = renders;
+      await forgetSelection(project.id, latest.current.clips);
+      const list = await analyze(signal);
+      for (const row of old) await deleteRender(row);
+      await reload();
+      if (latest.current.full) await render(list, signal);
+    });
+  };
 
   async function save(clip: ClipRow) {
     const blob = await loadSource(mp4Key(project.id, clip.id));
@@ -307,8 +323,10 @@ export default function Studio({ project }: { project: Project }) {
       const end = clip.end_s + 1;
       // Le passage est gardé : aperçu complet et nouveaux réglages sans réenregistrer.
       await saveSource(recKey(project.id, clip.id), file);
-      await saveStep(project.id, `record:${clip.id}`, { offset, end, key, words });
-      recorded.current[clip.id] = { offset, end, source: { file, key, words, levels: [], approximate: true, recorded: true } };
+      step("Repérage des silences", 0);
+      const levels = await levelsOf(file);
+      await saveStep(project.id, `record:${clip.id}`, { offset, end, key, words, levels });
+      recorded.current[clip.id] = { offset, end, source: { file, key, words, levels, approximate: true, recorded: true } };
       setRecordings({ ...recorded.current });
       await render([clip], signal);
       await save(clip);
@@ -414,6 +432,11 @@ export default function Studio({ project }: { project: Project }) {
       <div className={hasClips ? "mt-6 flex flex-col gap-2 lg:grid lg:grid-cols-[18rem_1fr] lg:gap-6" : "mt-4"}>
         {hasClips && (
           <aside className="contents lg:flex lg:flex-col lg:gap-2">
+            {(videoId || full) && (
+              <button className={button} style={{ order: -1 }} disabled={Boolean(busy) || (Boolean(videoId) && !playerReady)} onClick={regenerate}>
+                Régénérer les clips
+              </button>
+            )}
             {full && pending.length > 0 && (
               <button className={primary} disabled={Boolean(busy) || (Boolean(videoId) && !playerReady)} onClick={start}>
                 Continuer la génération ({pending.length})
