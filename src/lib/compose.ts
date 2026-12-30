@@ -2,8 +2,8 @@
 import { run } from "@/engine/client";
 import type { Framing, RenderInput } from "@/engine/protocol";
 import { silences } from "./core/signals";
-import { keptSegments, outputWords, type Segment } from "./core/timeline";
-import type { ClipSettings, Word } from "./core/types";
+import { isHesitation, keptSegments, outputWords, type Segment } from "./core/timeline";
+import type { ClipSettings, Rect, Word } from "./core/types";
 import { cachedStep, type ClipRow } from "./data";
 
 /** Vidéo du projet et sa transcription. */
@@ -18,7 +18,8 @@ export function timeline(source: ClipSource, start: number, end: number, setting
   const segments: Segment[] = keptSegments({
     start,
     end,
-    words: source.words,
+    // Passage enregistré : temps des mots estimés, on coupe les silences entendus mais jamais un mot « euh » à l'aveugle.
+    words: source.recorded ? source.words.filter((w) => !isHesitation(w.word)) : source.words,
     removed: settings.removed,
     silences: silences(source.levels),
     trimSilences: settings.trimSilences,
@@ -50,16 +51,19 @@ export function framingFor(
   end: number,
   progress?: (v: number) => void,
   signal?: AbortSignal,
+  /** Mode gaming : zone où chercher aussi les petits visages. */
+  facecam?: Rect | null,
 ): { key: string; promise: Promise<Framing> } {
   const from = Math.max(0, Math.floor((start - FRAMING_MARGIN) / 5) * 5);
   const to = Math.ceil((end + FRAMING_MARGIN) / 5) * 5;
-  const key = `framing:${source.key}:${from}:${to}`;
+  const zone = facecam ? `:cam:${[facecam.x, facecam.y, facecam.w, facecam.h].map((v) => v.toFixed(2)).join(",")}` : "";
+  const key = `framing:${source.key}:${from}:${to}${zone}`;
   const id = `${projectId}:${key}`;
   let job = inflight.get(id);
   if (!job) {
     const listeners = new Set<(v: number) => void>();
     const promise = cachedStep(projectId, key, () =>
-      run("framing", { file: source.file, start: from, end: to }, { progress: (v) => listeners.forEach((l) => l(v)) }),
+      run("framing", { file: source.file, start: from, end: to, facecam }, { progress: (v) => listeners.forEach((l) => l(v)) }),
     ).finally(() => inflight.delete(id));
     job = { promise, listeners };
     inflight.set(id, job);
@@ -105,7 +109,8 @@ export async function generateClip(
     throw new Error("Trace d'abord la zone facecam (mode gaming).");
   }
   const { start, end } = clipRange(clip);
-  const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", 0.3 * v), signal).promise;
+  const framing = await framingFor(clip.project_id, source, start, end, (v) => progress("Analyse du cadrage", 0.3 * v), signal,
+    settings.mode === "gaming" ? settings.facecam : null).promise;
   return run("render", renderInput(source, framing, clip, settings), {
     signal,
     progress: (v) => progress("Encodage", 0.3 + 0.7 * v),

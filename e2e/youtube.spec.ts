@@ -120,6 +120,14 @@ test("lien YouTube sans fichier : un clip par enregistrement d'écran", async ({
   // Le lecteur était masqué pendant l'enregistrement : c'est bien lui qui est filmé, pas le masque.
   const colour = execFileSync("ffmpeg", ["-v", "error", "-ss", "2", "-i", file, "-frames:v", "1", "-vf", "crop=2:2:20:1800", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
   expect(colour[2]!).toBeGreaterThan(70);
+  // Les silences restent réglables sur un passage enregistré.
+  await expect(page.getByLabel("Retirer silences et hésitations")).toBeEnabled();
   // Le passage reste affiché avec toutes les options.
   await expect(page.locator("canvas[width='1080']:visible")).toBeVisible({ timeout: 30_000 });
+  // Nouvelle sélection dans le même projet.
+  const address = page.url();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Régénérer les clips" }).click();
+  await expect(record).toBeVisible({ timeout: 60_000 });
+  expect(page.url()).toBe(address);
 });

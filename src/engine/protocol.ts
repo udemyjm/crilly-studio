@@ -30,7 +30,7 @@ export type Requests = {
   probe: { in: { file: Blob }; out: MediaInfo };
   audio: { in: { file: Blob }; out: { chunks: AudioChunk[]; levels: number[] } };
   excerpt: { in: { file: Blob; start: number; end: number; times: number[] }; out: { audio: Blob | null; frames: Blob[] } };
-  framing: { in: { file: Blob; start: number; end: number }; out: Framing };
+  framing: { in: { file: Blob; start: number; end: number; facecam?: Rect | null }; out: Framing };
   facecam: { in: { file: Blob }; out: Rect | null };
   render: { in: RenderInput; out: RenderResult };
 };

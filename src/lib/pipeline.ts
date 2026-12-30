@@ -6,7 +6,7 @@ import { AUTO_MAX, formatTranscript, fitToWords, keepBest, overlap, selectClips,
 import { mapLimit } from "./core/parallel";
 import { loudSeconds, speechRate } from "./core/signals";
 import { clipLength, type Candidate, type ProjectOptions, type Word } from "./core/types";
-import { cachedStep, check, loadTranscript, userId, type Project } from "./data";
+import { cachedStep, check, loadTranscript, saveStep, userId, type Project } from "./data";
 import { browserClient } from "./supabase/client";
 
 export type Progress = (label: string, value: number) => void;
@@ -186,15 +186,16 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
   const room = Math.ceil((words[words.length - 1]!.end - words[0]!.start) / (length.min + length.max));
   const wanted = Math.min(24, options.count ? options.count * 3 : Math.max(4, room));
   const limit = options.count || AUTO_MAX;
+  const avoid = await avoided(project.id);
   const scout = await cachedStep(project.id, "scout", () =>
     post<ScoutReply>(
       "/api/scout",
-      { content: options.content, length, count: wanted, transcript: formatTranscript(words, loudSeconds(levels)) },
+      { content: options.content, length, avoid, count: wanted, transcript: formatTranscript(words, loudSeconds(levels)) },
       signal,
       () => progress(BUSY, 0.55),
     ),
   );
-  const candidates = selectClips(scout.candidates, words, wanted, length);
+  const candidates = selectClips(others(scout.candidates, avoid), words, wanted, length);
   if (!candidates.length) {
     throw new StepError({
       step: "Repérage",
@@ -224,6 +225,26 @@ export async function analyzeFile(project: Project, file: Blob, progress: Progre
   return note;
 }
 
+/** Extraits déjà proposés et refusés, pour en chercher d'autres. */
+type Range = { start: number; end: number };
+const avoided = (projectId: string) => cachedStep(projectId, "avoid", async () => [] as Range[]);
+
+/** Écarte ce qui reprend un extrait refusé, sauf s'il ne reste rien d'autre. */
+function others<T extends Range>(candidates: T[], avoid: Range[]): T[] {
+  const fresh = candidates.filter((c) => avoid.every((a) => overlap(c, a) < 0.5));
+  return fresh.length ? fresh : candidates;
+}
+
+/** Avant une nouvelle sélection : retient les clips refusés et oublie les réponses gardées. */
+export async function forgetSelection(projectId: string, clips: { start_s: number; end_s: number }[]) {
+  const before = await avoided(projectId);
+  await saveStep(projectId, "avoid", [...before, ...clips.map((c) => ({ start: c.start_s, end: c.end_s }))].slice(-100));
+  check(
+    "Nouveaux clips",
+    await browserClient().from("jobs").delete().eq("project_id", projectId).or("step.eq.scout,step.like.rate:*,step.like.youtube:*"),
+  );
+}
+
 /** Lien seul : Gemini regarde la vidéo par fenêtres de 15 minutes. */
 export async function analyzeYouTube(project: Project, duration: number, progress: Progress, signal: AbortSignal): Promise<string> {
   const options = project.options as unknown as ProjectOptions;
@@ -231,19 +252,20 @@ export async function analyzeYouTube(project: Project, duration: number, progres
   const perWindow = options.count ? Math.min(15, Math.max(2, Math.ceil((options.count * 2) / windows))) : 8;
   const length = clipLength(options);
   const starts = Array.from({ length: windows }, (_, i) => i * WINDOW).filter((from) => Math.floor(duration) - from >= 20);
+  const avoid = await avoided(project.id);
   let done = 0;
   progress("Visionnage de la vidéo", 0);
   const replies = await mapLimit(starts, PARALLEL, async (from, i) => {
     const to = Math.floor(Math.min(duration, from + WINDOW));
     const reply = await cachedStep(project.id, `youtube:${i}`, () =>
-      post<ScoutReply>("/api/youtube", { url: project.source_url, from, to, count: perWindow, content: options.content, length }, signal, () =>
+      post<ScoutReply>("/api/youtube", { url: project.source_url, from, to, count: perWindow, content: options.content, length, avoid }, signal, () =>
         progress(BUSY, done / starts.length),
       ),
     );
     progress("Visionnage de la vidéo", ++done / starts.length);
     return reply;
   });
-  const found = selectClips(replies.flatMap((r) => r.candidates), null, options.count || AUTO_MAX, length);
+  const found = selectClips(others(replies.flatMap((r) => r.candidates), avoid), null, options.count || AUTO_MAX, length);
   const clips = keepBest(found, options.count, 65);
   if (!clips.length) {
     throw new StepError({ step: "Analyse de la vidéo", cause: "Aucun extrait trouvé.", action: "Vérifie que la vidéo est publique." });

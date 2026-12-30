@@ -195,7 +195,11 @@ describe("suivi du visage dans la facecam", () => {
     expect(at(0.3).x).toBeGreaterThan(at(0.02).x);
     for (const src of [at(0.02), at(0.33)]) {
       expect(src.x).toBeGreaterThanOrEqual(0);
-      expect(src.x + src.w).toBeLessThanOrEqual(0.4 + 1e-9);
+      expect(src.x + src.w).toBeLessThanOrEqual(0.48 + 1e-9);
     }
   });
+});
+
+it("ne coupe rien sur une piste muette", () => {
+  expect(silences(Array(100).fill(-90))).toEqual([]);
 });

@@ -21,6 +21,8 @@ export function silenceThreshold(levels: number[]): number {
 }
 
 export function silences(levels: number[], minDuration = 0.4): [number, number][] {
+  // Piste entièrement muette (son non capté) : tout couper ne laisserait rien du clip.
+  if (levels.every((level) => level < -60)) return [];
   const threshold = silenceThreshold(levels);
   const found: [number, number][] = [];
   let start = -1;

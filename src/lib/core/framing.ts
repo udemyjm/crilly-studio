@@ -198,12 +198,15 @@ export function layoutAt({ t, shots, mode, facecam, overrides, sourceRatio, face
     const cam: Rect = { x: 0, y: 0, w: OUT_W, h: CAM_HEIGHT };
     const game: Rect = { x: 0, y: CAM_HEIGHT, w: OUT_W, h: OUT_H - CAM_HEIGHT };
     let view = coverWithin(sourceRatio, facecam, cam);
-    const face = track(faces, t, facecam);
+    // La zone est élargie pour suivre un visage qui bouge près de son bord.
+    const left = Math.max(0, facecam.x - facecam.w * 0.2);
+    const top = Math.max(0, facecam.y - facecam.h * 0.2);
+    const around = { x: left, y: top, w: Math.min(1, facecam.x + facecam.w * 1.2) - left, h: Math.min(1, facecam.y + facecam.h * 1.2) - top };
+    const face = track(faces, t, around);
     if (face) {
-      // Léger zoom pour avoir de la marge, sans jamais sortir de la zone facecam.
-      const w = view.w / 1.2;
-      const h = view.h / 1.2;
-      view = { x: clamp(face.x - w / 2, facecam.x, facecam.x + facecam.w - w), y: clamp(face.y - h / 2, facecam.y, facecam.y + facecam.h - h), w, h };
+      const w = view.w / 1.35;
+      const h = view.h / 1.35;
+      view = { x: clamp(face.x - w / 2, around.x, around.x + around.w - w), y: clamp(face.y - h / 2, around.y, around.y + around.h - h), w, h };
     }
     return [
       { src: view, dst: cam },
