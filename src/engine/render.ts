@@ -13,8 +13,8 @@ import {
   VideoSampleSink,
 } from "mediabunny";
 import { normalizeLoudness } from "@/lib/core/loudness";
-import { outputDuration, toSourceTime } from "@/lib/core/timeline";
-import { FPS, OUT_H, OUT_W } from "@/lib/core/types";
+import { outputDuration, outputRate, toSourceTime } from "@/lib/core/timeline";
+import { OUT_H, OUT_W } from "@/lib/core/types";
 import { decodeSegments } from "./audio";
 import { drawFrame, loadFonts, prepareCaptions } from "./draw";
 import { openTracks, throwIfAborted } from "./media";
@@ -56,6 +56,7 @@ export async function renderClip(input: RenderInput, signal: AbortSignal, progre
   const scale = input.light ? 2 / 3 : 1;
   const out = { width: OUT_W * scale, height: OUT_H * scale };
   const bitrate = Math.round(videoBitrate(duration) * (input.light ? 0.55 : 1));
+  const fps = outputRate((await video.computePacketStats(120)).averagePacketRate);
 
   const options = { ...out, bitrate };
   const hardware = await canEncodeVideo("avc", { ...options, hardwareAcceleration: "prefer-hardware" });
@@ -74,7 +75,7 @@ export async function renderClip(input: RenderInput, signal: AbortSignal, progre
     keyFrameInterval: 2,
     hardwareAcceleration: hardware ? "prefer-hardware" : "no-preference",
   });
-  output.addVideoTrack(videoSource, { frameRate: FPS });
+  output.addVideoTrack(videoSource, { frameRate: fps });
 
   let audioSource: AudioSampleSource | null = null;
   if (audio) {
@@ -102,17 +103,19 @@ export async function renderClip(input: RenderInput, signal: AbortSignal, progre
     }
     progress(0.05);
 
-    const total = Math.floor(duration * FPS);
-    const times = Array.from({ length: total }, (_, i) => toSourceTime(input.segments, i / FPS));
-    const frames = decodedFrames(video, times, (await video.getRotation()) !== 0);
+    const total = Math.floor(duration * fps);
+    const times = Array.from({ length: total }, (_, i) => toSourceTime(input.segments, i / fps));
+    // Lecture un peu après le début de chaque image : pile sur la limite, les arrondis en répètent ou en sautent.
+    const first = await video.getFirstTimestamp();
+    const frames = decodedFrames(video, times.map((t) => Math.max(first, t + 0.4 / fps)), (await video.getRotation()) !== 0);
     const groups = prepareCaptions(input.words, input.style);
     const scene = { ...input };
     let index = 0;
     for await (const image of frames) {
       throwIfAborted(signal);
-      const t = index / FPS;
+      const t = index / fps;
       if (image) drawFrame(context, image, width, height, scene, groups, t, times[index]!);
-      await videoSource.add(t, 1 / FPS);
+      await videoSource.add(t, 1 / fps);
       index++;
       if (index % 5 === 0) progress(0.05 + (0.93 * index) / total);
     }

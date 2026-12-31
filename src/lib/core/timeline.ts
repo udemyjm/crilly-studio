@@ -77,6 +77,17 @@ export function keptSegments(input: TimelineInput): Segment[] {
   return segments;
 }
 
+/**
+ * Cadence d'export : celle de la source (moitié au-delà de 31 i/s). En imposer une autre répète
+ * ou saute des images à intervalles réguliers, ce qui se voit comme une saccade.
+ */
+export function outputRate(sourceRate: number): number {
+  const rate = sourceRate > 31 ? sourceRate / 2 : sourceRate;
+  if (!(rate >= 20)) return FPS;
+  const usual = [24000 / 1001, 24, 25, 30000 / 1001, 30].find((r) => Math.abs(r - rate) < 0.015);
+  return usual ?? Math.min(rate, FPS);
+}
+
 export const outputDuration = (segments: Segment[]) => segments.reduce((sum, s) => sum + s.end - s.start, 0);
 
 export function toSourceTime(segments: Segment[], t: number): number {
