@@ -6,7 +6,7 @@ import { integratedLoudness, limit, normalizeLoudness } from "./loudness";
 import { mapLimit } from "./parallel";
 import { fitToWords, keepBest, selectClips, weightedScore } from "./selection";
 import { loudSeconds, silences } from "./signals";
-import { keptSegments, outputDuration, outputWords, toOutputTime, toSourceTime } from "./timeline";
+import { keptSegments, outputDuration, outputWords, toOutputTime, toSourceTime, outputRate } from "./timeline";
 import { clipLength, MAX_CLIP, MIN_CLIP, type Word } from "./types";
 
 /** Phrases de 10 mots d'une demi-seconde, séparées par une courte pause. */
@@ -202,4 +202,8 @@ describe("suivi du visage dans la facecam", () => {
 
 it("ne coupe rien sur une piste muette", () => {
   expect(silences(Array(100).fill(-90))).toEqual([]);
+});
+
+it("exporte à la cadence de la source", () => {
+  expect([25, 50, 60, 30, 0].map(outputRate)).toEqual([25, 25, 30, 30, 30]);
 });

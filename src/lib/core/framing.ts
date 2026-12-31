@@ -165,6 +165,9 @@ export type LayoutInput = {
   faces?: { t: number; faces: Face[] }[];
 };
 
+const inside = (f: Face, area: Rect) =>
+  center(f) >= area.x && center(f) <= area.x + area.w && f.y + f.h / 2 >= area.y && f.y + f.h / 2 <= area.y + area.h;
+
 /** Centre du visage proche de `area`, moyenné autour de `t` (sans retard). Null s'il n'y en a pas. */
 function track(samples: LayoutInput["faces"], t: number, area: Rect): { x: number; y: number } | null {
   let x = 0;
@@ -173,18 +176,23 @@ function track(samples: LayoutInput["faces"], t: number, area: Rect): { x: numbe
   for (const sample of samples ?? []) {
     const gap = Math.abs(sample.t - t);
     if (gap >= 1) continue;
-    const face = sample.faces.find((f) => {
-      const cx = center(f);
-      const cy = f.y + f.h / 2;
-      return cx >= area.x && cx <= area.x + area.w && cy >= area.y && cy <= area.y + area.h;
-    });
+    const face = sample.faces.find((f) => inside(f, area));
     if (!face) continue;
     const weightOf = 1 - gap;
     x += center(face) * weightOf;
     y += (face.y + face.h / 2) * weightOf;
     total += weightOf;
   }
-  return total ? { x: x / total, y: y / total } : null;
+  if (total) return { x: x / total, y: y / total };
+  // Visage perdu un instant : on garde la position la plus proche, sinon le cadre saute.
+  let nearest: { x: number; y: number; gap: number } | null = null;
+  for (const sample of samples ?? []) {
+    const gap = Math.abs(sample.t - t);
+    if (nearest && gap >= nearest.gap) continue;
+    const face = sample.faces.find((f) => inside(f, area));
+    if (face) nearest = { x: center(face), y: face.y + face.h / 2, gap };
+  }
+  return nearest;
 }
 
 export function layoutAt({ t, shots, mode, facecam, overrides, sourceRatio, faces }: LayoutInput): Layer[] {
